@@ -1,0 +1,159 @@
+# DMRAnalyzer
+
+Analizzatore locale dei log **SDRTrunk DMR Tier III**. Carica uno ZIP o un log,
+controlla la rete e scarica il rapporto completo. L'interfaccia e i rapporti sono
+in italiano; il programma usa soltanto la libreria standard di Python.
+
+## Avvio rapido
+
+Serve **Python 3.10 o successivo**. Scarica lo ZIP dalla pagina
+[Releases](https://github.com/arkanet/DMRAnalyzer/releases), estrailo e avvia:
+
+| Sistema | Avvio |
+| --- | --- |
+| macOS | `Avvia_DMRAnalyzer.command`, oppure `python3 -m dmranalyzer` dal Terminale |
+| Windows | `Avvia_DMRAnalyzer.bat`, oppure `py -3 -m dmranalyzer` |
+| Linux | `sh avvia.sh`, oppure `python3 -m dmranalyzer` |
+
+Il browser apre **http://127.0.0.1:8765**. Lascia aperto il terminale durante
+l'analisi; premi Ctrl+C per chiudere. Se la porta è occupata:
+
+```bash
+python3 -m dmranalyzer --port 8766
+```
+
+Non occorrono `pip install`, Node, un account o una connessione Internet.
+Il server ascolta soltanto su `127.0.0.1`. I file vengono elaborati sul computer,
+senza invii a servizi esterni. Gli input temporanei vengono cancellati dopo
+l'analisi; gli ultimi otto rapporti rimangono disponibili finché il server è aperto.
+
+## Caricamento e risultati
+
+1. Seleziona un archivio ZIP con i `decoded_messages.log`, oppure un singolo log.
+   I `call_events.log` possono stare nello ZIP, ma non sostituiscono i messaggi
+   decodificati per verificare rete e canali.
+2. Scegli **Automatico**; le opzioni avanzate permettono di forzare il profilo
+   standard o quello sperimentale Hytera e di inserire un piano manuale.
+3. Premi **Analizza cattura**. Puoi provare l'esempio sintetico incluso prima di
+   caricare una registrazione.
+4. Esplora grafo, matrice degli annunci, controlli, dettaglio dei siti e integrità.
+
+Ogni rapporto offre:
+
+- HTML autonomo, consultabile anche offline;
+- TXT con la struttura completa e i Neighbor con rientri;
+- CSV dei siti e dei Neighbor, con file/riga del messaggio di esempio;
+- evidenze JSON, esclusioni, conteggi CRC e blocchi protetti non interpretati;
+- ZIP completo con tutti questi file.
+
+Il grafo è **diretto**: una freccia indica che un controllo annuncia un Neighbor.
+Non dimostra un collegamento fisico fra apparati, la copertura o la visibilità RF.
+I siti non ricevuti non hanno Neighbor in uscita inventati. La vista grafica è
+limitata a 60 nodi per volta; tabelle ed export conservano tutta la rete.
+
+## Significato dei dati
+
+| Indicazione | Significato |
+| --- | --- |
+| `[R]` | Frequenza del file ricevuto, con identità del controllo da ALOHA ripetuti e CRC valido |
+| `[P]` | Frequenza prevista dal piano, da verificare in ricezione |
+| `[U]` | Frequenza non determinata: manca un piano coerente o ci sono conflitti |
+| `LCN*` | Indice ricostruito sperimentale, non ancora una numerazione LPCN confermata |
+
+`[R]` **non certifica l'LCN**. I numeri scritti nei nomi dei file o nelle mappe
+impostate dall'utente non sono una prova indipendente.
+
+L'identità è separata per coppia **MODEL / NET**. Ogni file deve contenere almeno
+tre ALOHA con CRC valido e un'identità dominante (almeno il 90%). In questa prima
+versione le catture senza ALOHA grezzi sufficienti non producono una rete basata
+soltanto sul riepilogo testuale o sullo SLC.
+
+Il CRC CSBK viene ricalcolato sui primi dieci byte con CRC-CCITT `0x1021`, init 0,
+XOR finale `0x5A5A`. Il tag `PASSED` del logger da solo non basta. Un CRC a 16 bit
+non elimina tutti i falsi positivi: si controllano anche identità, ripetizione e
+coerenza delle ancore. Un payload valido non certifica da solo il Color Code.
+
+### Ricostruzione Hytera
+
+Il profilo sperimentale confronta il campo Neighbor nativo con l'ipotesi:
+
+```text
+P2 = byte 7..9 del CSBK, numerazione da zero
+indice candidato = (P2 >> 11) & 0xFFF
+```
+
+L'automatismo usa tale ipotesi soltanto se le frequenze ricevute permettono un fit
+lineare esatto con passo standard positivo. Servono almeno due ancore con indici
+distinti; tre o più ancore offrono un riscontro aggiuntivo, senza provare l'unicità
+della numerazione. **Non c'è un piano NET12 o una lista di siti hardcoded.**
+
+Se il piano non è ricostruibile, il programma mostra i valori annunciati e lascia
+le frequenze mancanti `[U]`. Un piano manuale che contraddice un'ancora viene
+rifiutato, senza sovrascrivere una frequenza ricevuta. In catture con più reti il
+piano manuale richiede la chiave della rete, ad esempio `LARGE:12`.
+
+I blocchi **PF=1** e i grant vendor non interpretati sono conservati come evidenze,
+senza trasformare il loro corpo in canali di traffico. Solo i grant standard
+FID0/PF0 con CRC valido entrano nella tabella dei canali annunciati; anche in quel
+caso la frequenza calcolata resta `[P]`, finché non è ricevuta e correlata.
+Le frequenze TX non vengono dedotte.
+
+La prerelease tratta i CSBK singoli. Header e continuazioni MBC vengono contati
+fra le esclusioni, senza applicare loro la maschera CRC dei blocchi singoli o
+ricostruire frequenze assolute da una sequenza incompleta.
+
+## Uso da terminale
+
+```bash
+python3 -m dmranalyzer --analyze cattura.zip --output rapporto
+```
+
+Per un piano o un profilo manuale:
+
+```bash
+python3 -m dmranalyzer --analyze cattura.zip --options opzioni.json --output rapporto
+```
+
+Esempio di opzioni (da adattare a un piano già verificato):
+
+```json
+{
+  "profile": "hytera",
+  "plan_network": "LARGE:12",
+  "plan": {"first_lcn": 1, "base_mhz": "410.00000", "step_khz": "12.5"}
+}
+```
+
+La frequenza di ogni log viene letta dal nome SDRTrunk `_420775000_Hz`.
+Per un log privo di tale dato puoi specificare `frequency_mhz` nelle opzioni o
+nel modulo web. Non usare un unico valore per log che provengono da frequenze diverse.
+
+Limiti: 128 MiB per caricamento web, 256 MiB per singolo log, 512 MiB non compressi
+e 1000 log per ZIP. Gli archivi cifrati non sono supportati. Le voci ZIP non vengono
+estratte sul filesystem. Un archivio annidato va prima aperto dall'utente.
+
+## Sviluppo e verifiche
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 scripts/build_release.py
+```
+
+La CI esegue test, controlla la sintassi JavaScript e prepara il pacchetto. Sui
+push in `main` pubblica una prerelease solo se la versione non esiste già.
+Le fixture e l'esempio sono sintetici: il repository non contiene registrazioni
+radio, SMS, coordinate o ID DMR personali. I log restano esclusi da Git.
+
+La prova browser opzionale richiede Playwright e Chrome soltanto in ambiente di
+sviluppo: `python scripts/browser_smoke.py --browser /percorso/chrome`. Verifica
+anche i sei download, il CRC dello ZIP, l'HTML offline e l'assenza di overflow
+orizzontale a 390 px. Non sono dipendenze necessarie per usare DMRAnalyzer.
+
+## Riferimenti
+
+- [ETSI TS 102 361-4](https://www.etsi.org/deliver/etsi_ts/102300_102399/10236104/01.03.01_60/ts_10236104v010301p.pdf): protocollo Tier III e piani di canale.
+- [SDRTrunk](https://github.com/DSheirer/sdrtrunk): formato dei log e messaggi decodificati.
+- [DSD-FME](https://github.com/lwvmobile/dsd-fme): riscontro sulla separazione dei CSBK protetti dalla decodifica ordinaria.
+
+Implementazione indipendente distribuita con licenza MIT. Le interpretazioni di
+estensioni vendor non documentate sono indicate come sperimentali.
