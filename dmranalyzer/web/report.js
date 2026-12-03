@@ -14,11 +14,12 @@ function table(headers, rows) {
 }
 function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
 function sourceNodes() { return current.nodes.filter(n => n.received); }
+function identityLabel(net) { return (net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model; }
 function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); }
 function selectNetwork() {
   current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
-  $('title').textContent = current.brand + ' · NET ' + current.network + ' / ' + current.model;
-  const metrics = [[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'controlli ricevuti'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
+  $('title').textContent = current.brand + ' · ' + identityLabel(current);
+  const metrics = [[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
   $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
   $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
   $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option','Site '+n.site+' ['+n.tag+']',{value:String(n.site)})));
@@ -37,7 +38,7 @@ function renderTable() {
 function details(value) {
   const box = $('detail'); box.replaceChildren();
   if (value === 'all') {
-    $('detail-title').textContent = 'Controlli ricevuti';
+    $('detail-title').textContent = 'Siti ricevuti';
     sourceNodes().forEach(n => { const p=node('p'); p.append(node('b','Site '+n.site+' · '+n.freq_mhz+' MHz '),badge(n.tag),node('br'),node('span','LCN '+channel(n)+' · CC '+(n.cc===null?'?':n.cc)+' · '+n.outgoing.length+' Neighbor distinti')); box.append(p); });
     box.append(node('p','I siti soltanto annunciati non hanno Neighbor in uscita acquisiti. Gli annunci non vengono resi reciproci per ipotesi.',{className:'dim'})); return;
   }
@@ -47,15 +48,18 @@ function details(value) {
   box.append(summary,node('p','Annunciato da: '+(n.announced_by.join(', ')||'nessuno osservato')),node('h3','Neighbor annunciati dal sito'));
   const edges=current.edges.filter(e=>e.source===n.site);
   if (!edges.length) box.append(node('p',n.received?'Nessun annuncio valido osservato nella cattura.':'Non acquisiti: questo controllo non è stato ricevuto.',{className:'dim'}));
-  else { const wrap=node('div',undefined,{className:'scroll'}); wrap.append(table(['Site','LCN','RX MHz','Stato'],edges.map(e=>{ const target=current.nodes.find(n=>n.site===e.destination);return [e.destination,channel(target),e.freq_mhz,badge(e.tag)]; }))); box.append(wrap); }
+  else { const wrap=node('div',undefined,{className:'scroll'}); wrap.append(table(['Site','LCN annunciato','Rest LSN','RX MHz','Stato'],edges.map(e=>[e.destination,e.channel===null?'?':e.channel,(e.lsns||[]).join(', ')||'—',e.freq_mhz,badge(e.tag)]))); box.append(wrap); }
+  if(n.channel_type) box.append(node('p','Tipo: '+n.channel_type));
+  if(n.received_frequencies.length>1) box.append(node('p','Frequenze ricevute: '+n.received_frequencies.map(f=>(f/1e6).toFixed(5)).join(', ')+' MHz'));
 }
 function renderMatrix() {
   const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
   $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
 }
 function renderTraffic() {
-  if (!current.traffic.length) { $('traffic').replaceChildren(node('p','Nessun canale di traffico confermato da correlazione grant/RF.')); return; }
-  $('traffic').replaceChildren(table(['Site sorgente','LCN annunciato','RX dal piano','Stato','Grant validi'],current.traffic.map(t=>[t.site,t.channel,t.freq_mhz,badge(t.tag),t.count])));
+  const rows=current.channels||current.traffic;
+  if (!rows.length) { $('traffic').replaceChildren(node('p','Nessun canale annunciato interpretabile nella cattura.')); return; }
+  $('traffic').replaceChildren(table(['Site sorgente','LCN','LSN','TS','Ruolo','RX piano/mappa','Stato','Messaggi','Origine'],rows.map(t=>[t.site,t.channel,t.lsn||'—',t.timeslot||(t.timeslots||[]).join(', ')||'—',t.role||'traffic',t.freq_mhz,badge(t.tag),t.count,t.status])));
 }
 function drawGraph(value) {
   const svgNS='http://www.w3.org/2000/svg';
@@ -107,12 +111,13 @@ function zip(entries){
 document.querySelectorAll('[data-download]').forEach(button=>button.onclick=()=>{const name=button.dataset.download;download('DMRAnalyzer_'+name,[(name.endsWith('.csv')?'\ufeff':'')+FILES[name]],name.endsWith('.json')?'application/json':'text/plain;charset=utf-8');});
 $('save-html').onclick=()=>download('DMRAnalyzer_Report.html',[reportHTML()],'text/html;charset=utf-8');
 $('save-zip').onclick=()=>{const entries={'DMRAnalyzer_Report.html':reportHTML()};Object.entries(FILES).forEach(([name,text])=>entries[name]=(name.endsWith('.csv')?'\ufeff':'')+text);download('DMRAnalyzer_Rapporto.zip',zip(entries),'application/zip');};
-$('network').replaceChildren(...D.networks.map(n=>node('option',n.model+' · NET '+n.network+' · '+n.brand,{value:n.key})));
+$('network').replaceChildren(...D.networks.map(n=>node('option',identityLabel(n)+' · '+n.brand,{value:n.key})));
 $('network').onchange=selectNetwork;$('focus').onchange=()=>chooseSite($('focus').value);$('filter').onchange=renderTable;
 $('input-name').textContent=D.input_name+' · '+count(D.summary.messages)+' messaggi · '+D.networks.length+' reti';
 $('full-report').textContent=FILES['Rete.txt'];$('hash').textContent='SHA256 input: '+D.input_sha256;$('version').textContent='DMRAnalyzer '+D.version;
 $('captures').replaceChildren(...D.files.map(f=>{const row=node('tr');[f.name,count(f.messages),count(f.failed),count(f.sync_loss),(f.first||'—')+' — '+(f.last||'—')].forEach(v=>cell(row,v));return row;}));
 const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);
 $('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Neighbor con CRC ricalcolato valido e identità sorgente coerente.'),node('p',count(badGrants)+' righe etichettate come grant con MSG completo falliscono il CRC. '+count(protectedCount)+' blocchi grant protetti o vendor restano non interpretati.'),node('p','Il CRC a 16 bit non esclude ogni falso positivo: vengono richieste ripetizione e identità sorgente coerente. Le evidenze JSON conservano file, riga e messaggio esadecimale.'));
+$('integrity').append(node('p',count((D.motorola_unverified||[]).reduce((a,e)=>a+e.count,0))+' messaggi Motorola senza MSG grezzo: conservati come diagnostica, senza trasformarli in Neighbor o canali verificati. Le identità SLC usano un CRC8 distinto dal CRC16 CSBK.'));
 if(location.protocol==='file:')$('new-analysis').hidden=true;
 selectNetwork();

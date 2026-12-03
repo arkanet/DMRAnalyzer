@@ -14,7 +14,7 @@ out.mkdir(exist_ok=True)
 name = "DMRAnalyzer-v" + __version__
 archive = out / (name + ".zip")
 paths = [ROOT / f for f in ("README.md", "LICENSE", "RELEASE_NOTES.md", "pyproject.toml", "Avvia_DMRAnalyzer.command", "Avvia_DMRAnalyzer.bat", "avvia.sh")]
-for folder in ("dmranalyzer", "tests", "scripts"):
+for folder in ("dmranalyzer", "tests", "scripts", "docs"):
     paths.extend(p for p in (ROOT / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".log", ".zip"))
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
     for path in sorted(paths):

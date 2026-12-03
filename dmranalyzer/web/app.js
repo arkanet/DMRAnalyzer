@@ -15,22 +15,27 @@ function fail(message) { $('error').textContent = message; $('error').hidden = f
 function options() {
   const out = {profile: $('profile').value};
   if ($('frequency').value) out.frequency_mhz = $('frequency').value;
+  if ($('cap-group').value.trim()) out.capacity_plus_group = $('cap-group').value.trim().toUpperCase();
+  const rows = $('channel-map').value.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+  out.channel_map = rows.map(line => { const [network, site, channel, frequency_mhz] = line.split(';').map(s=>s.trim()); return {network:network.toUpperCase(),site,channel,frequency_mhz}; });
   if ($('manual').checked) {
     out.plan = {first_lcn: $('first-lcn').value, base_mhz: $('base').value, step_khz: $('step').value};
     if ($('plan-network').value.trim()) out.plan_network = $('plan-network').value.trim().toUpperCase();
   }
   return out;
 }
-$('demo').addEventListener('click', async () => {
-  try { const response = await fetch('/demo.zip'); if (!response.ok) throw Error(); showFile(new File([await response.blob()], 'DMRAnalyzer_demo.zip', {type:'application/zip'})); }
+async function loadDemo(motorola) {
+  try { const response = await fetch(motorola ? '/demo-mototrbo.zip' : '/demo.zip'); if (!response.ok) throw Error(); showFile(new File([await response.blob()], motorola ? 'DMRAnalyzer_mototrbo_demo.zip' : 'DMRAnalyzer_demo.zip', {type:'application/zip'})); }
   catch { fail('Esempio non disponibile. Riprova dopo aver riavviato il server.'); }
-});
+}
+$('demo').addEventListener('click',()=>loadDemo(false));
+$('demo-mototrbo').addEventListener('click',()=>loadDemo(true));
 $('upload-form').addEventListener('submit', event => {
   event.preventDefault();
   if (!chosen) return fail('Seleziona prima uno ZIP o un log SDRTrunk.');
   if (chosen.size > 128 * 1048576) return fail('Il file supera 128 MiB. Comprimi i log in uno ZIP o suddividi la cattura.');
   if (!/\.(zip|log|txt)$/i.test(chosen.name)) return fail('Formato non supportato: scegli .zip, .log o .txt.');
-  $('analyze').disabled = $('demo').disabled = true;
+  $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = true;
   $('error').hidden = true; $('progress').hidden = false; $('progress').value = 0;
   $('status').textContent = 'Caricamento sul server locale…';
   const request = new XMLHttpRequest();
@@ -40,7 +45,7 @@ $('upload-form').addEventListener('submit', event => {
   request.setRequestHeader('X-Analysis-Options', JSON.stringify(options()));
   request.upload.onprogress = event => { if (event.lengthComputable) $('progress').value = event.loaded / event.total * 100; };
   request.upload.onload = () => { $('progress').removeAttribute('value'); $('status').textContent = 'Analisi dei messaggi e controllo CRC in corso…'; };
-  const done = () => { $('analyze').disabled = $('demo').disabled = false; $('progress').hidden = true; $('status').textContent = ''; };
+  const done = () => { $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = false; $('progress').hidden = true; $('status').textContent = ''; };
   request.onload = () => {
     done();
     let response;

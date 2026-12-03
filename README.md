@@ -1,8 +1,21 @@
 # DMRAnalyzer
 
-Analizzatore locale dei log **SDRTrunk DMR Tier III**. Carica uno ZIP o un log,
+Analizzatore locale dei log **SDRTrunk DMR Tier III e MOTOTRBO**. Carica uno ZIP o un log,
 controlla la rete e scarica il rapporto completo. L'interfaccia e i rapporti sono
 in italiano; il programma usa soltanto la libreria standard di Python.
+
+## Reti supportate
+
+| Famiglia | Supporto |
+| --- | --- |
+| Hytera / Tier III standard | ALOHA, Neighbor, grant e piani; profilo Hytera sperimentale |
+| MOTOTRBO Capacity Max | ALOHA Motorola, Neighbor ETSI, aggiornamenti Open System/Advantage |
+| MOTOTRBO Capacity Plus | SLC, rest channel dinamici, Neighbor, bitmap voce iniziale LSN 1–8 |
+| MOTOTRBO Connect Plus | SLC Control Channel, Neighbor e Voice User con MSG grezzo |
+
+Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
+siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
+Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
 
 ## Avvio rapido
 
@@ -42,7 +55,7 @@ Ogni rapporto offre:
 
 - HTML autonomo, consultabile anche offline;
 - TXT con la struttura completa e i Neighbor con rientri;
-- CSV dei siti e dei Neighbor, con file/riga del messaggio di esempio;
+- CSV dei siti, Neighbor e canali annunciati (LCN, LSN, TS, ruolo), con provenienza;
 - evidenze JSON, esclusioni, conteggi CRC e blocchi protetti non interpretati;
 - ZIP completo con tutti questi file.
 
@@ -55,8 +68,8 @@ limitata a 60 nodi per volta; tabelle ed export conservano tutta la rete.
 
 | Indicazione | Significato |
 | --- | --- |
-| `[R]` | Frequenza del file ricevuto, con identità del controllo da ALOHA ripetuti e CRC valido |
-| `[P]` | Frequenza prevista dal piano, da verificare in ricezione |
+| `[R]` | Frequenza del file ricevuto, con identità da messaggi ripetuti con CRC valido: ALOHA, SLC Motorola o Neighbor Capacity Plus |
+| `[P]` | Frequenza prevista dal piano o inserita nella mappa manuale, da verificare in ricezione |
 | `[U]` | Frequenza non determinata: manca un piano coerente o ci sono conflitti |
 | `LCN*` | Indice ricostruito sperimentale, non ancora una numerazione LPCN confermata |
 
@@ -64,9 +77,9 @@ limitata a 60 nodi per volta; tabelle ed export conservano tutta la rete.
 impostate dall'utente non sono una prova indipendente.
 
 L'identità è separata per coppia **MODEL / NET**. Ogni file deve contenere almeno
-tre ALOHA con CRC valido e un'identità dominante (almeno il 90%). In questa prima
-versione le catture senza ALOHA grezzi sufficienti non producono una rete basata
-soltanto sul riepilogo testuale o sullo SLC.
+tre ALOHA con CRC valido e un'identità dominante (almeno il 90%). Per le famiglie Motorola non Tier III si usano invece identità SLC o
+Neighbor ripetute con CRC valido; non si inventa un NET per Capacity Plus.
+I riepiloghi testuali da soli non costituiscono una rete verificata.
 
 Il CRC CSBK viene ricalcolato sui primi dieci byte con CRC-CCITT `0x1021`, init 0,
 XOR finale `0x5A5A`. Il tag `PASSED` del logger da solo non basta. Un CRC a 16 bit
@@ -93,9 +106,10 @@ rifiutato, senza sovrascrivere una frequenza ricevuta. In catture con più reti 
 piano manuale richiede la chiave della rete, ad esempio `LARGE:12`.
 
 I blocchi **PF=1** e i grant vendor non interpretati sono conservati come evidenze,
-senza trasformare il loro corpo in canali di traffico. Solo i grant standard
-FID0/PF0 con CRC valido entrano nella tabella dei canali annunciati; anche in quel
-caso la frequenza calcolata resta `[P]`, finché non è ricevuta e correlata.
+senza trasformare il loro corpo in canali di traffico. I grant standard
+FID0/PF0 e i formati Motorola esplicitamente supportati entrano nella tabella dei
+canali annunciati, distinti per origine; la frequenza calcolata o mappata resta `[P]`,
+senza conferma automatica della correlazione RF.
 Le frequenze TX non vengono dedotte.
 
 La prerelease tratta i CSBK singoli. Header e continuazioni MBC vengono contati
@@ -146,7 +160,7 @@ radio, SMS, coordinate o ID DMR personali. I log restano esclusi da Git.
 
 La prova browser opzionale richiede Playwright e Chrome soltanto in ambiente di
 sviluppo: `python scripts/browser_smoke.py --browser /percorso/chrome`. Verifica
-anche i sei download, il CRC dello ZIP, l'HTML offline e l'assenza di overflow
+anche i sette download, il CRC dello ZIP, l'HTML offline e l'assenza di overflow
 orizzontale a 390 px. Non sono dipendenze necessarie per usare DMRAnalyzer.
 
 ## Riferimenti

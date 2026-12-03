@@ -78,9 +78,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_data(404, {"error": "Rapporto non disponibile: ripeti l'analisi."})
         elif path == "/health":
             self.send_data(200, {"version": __version__, "status": "ok"})
-        elif path == "/demo.zip":
-            from .demo import make_demo
-            self.send_data(200, make_demo(), "application/zip")
+        elif path in ("/demo.zip", "/demo-mototrbo.zip"):
+            from .demo import make_demo, make_motorola_demo
+            self.send_data(200, make_demo() if path == "/demo.zip" else make_motorola_demo(), "application/zip")
         else:
             self.send_data(404, {"error": "Pagina non trovata."})
 

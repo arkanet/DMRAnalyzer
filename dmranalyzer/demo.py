@@ -44,3 +44,43 @@ def make_demo():
                         lines.append(f"20260101 1200{i:02d},PASSED,CC:{site} HYTERA NEIGHBOR LARGE NETWORK:9 SITE:{destination} MSG:" + frame.hex().upper())
             archive.writestr(f"20260101_120000_{frequency}_Hz_demo_decoded_messages.log", "\n".join(lines) + "\n")
     return result.getvalue()
+
+
+def make_motorola_demo():
+    """Three synthetic families; numbers have no relation to a recorded network."""
+    from .mototrbo import crc8_remainder
+
+    def value(width, fields):
+        result = 0
+        for start, length, number in fields:
+            result |= number << (width - start - length)
+        return result
+
+    def csbk(op, fid, fields):
+        return _finish(value(80, [(0, 8, 0x80 | op), (8, 8, fid), *fields]).to_bytes(10, "big")).hex().upper()
+
+    def slc(fields):
+        v = value(28, fields) << 8
+        return f"{v | crc8_remainder(v):09X}"
+
+    def line(label, raw):
+        return "20260101 120000,PASSED," + label + " MSG:" + raw
+
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as archive:
+        for site, dest, hz, dest_lcn in ((1, 2, 450100000, 110), (2, 1, 450225000, 100)):
+            code = (3 << 14) | (1 << 12) | (site << 2) | 3
+            dst = (3 << 12) | (1 << 10) | dest
+            lines = [line("CC:1 CSBK CAPACITY-MAX ALOHA", csbk(25, 16, [(40, 16, code)]))] * 4
+            lines += [line("CC:1 CSBK NEIGHBOR", csbk(40, 0, [(16, 5, 6), (21, 14, dst), (40, 16, code), (68, 12, dest_lcn)]))] * 3
+            lines += [line("CC:1 CSBK CAP-MAX MODE:ADVANTAGE CHANNEL UPDATE", csbk(34, 16, [(16, 12, 120), (28, 10, 1)]))]
+            archive.writestr(f"capmax_{hz}_Hz_demo.log", "\n".join(lines))
+        lines = [line("SLC MOTOROLA CAP+ SITE:1 REST LSN:4 LCN:2", slc([(0, 4, 15), (4, 8, 16), (15, 5, 4), (20, 5, 1)]))] * 4
+        lines += [line("CC:2 CSBK CAP+ NEIGHBORS", csbk(59, 16, [(19, 5, 4), (25, 4, 1), (29, 3, 1), (32, 4, 2), (36, 4, 8)]))] * 3
+        lines += [line("CC:2 CSBK CAP+ SITE STATUS", csbk(62, 16, [(19, 5, 4), (24, 8, 0x80)]))]
+        archive.writestr("capplus_460500000_Hz_demo.log", "\n".join(lines))
+        lines = [line("SLC MOTOROLA CON+ CONTROL CHANNEL NETWORK:12 SITE:2", slc([(0, 4, 10), (4, 12, 12), (16, 8, 2)]))] * 4
+        lines += [line("CC:3 CSBK CON+ NEIGHBORS", csbk(1, 6, [(16, 8, 3), (24, 8, 13)]))] * 3
+        lines += [line("CC:3 CSBK CON+ VOICE CHANNEL USER", csbk(3, 6, [(64, 5, 31)]))]
+        archive.writestr("conplus_461500000_Hz_demo.log", "\n".join(lines))
+    return result.getvalue()

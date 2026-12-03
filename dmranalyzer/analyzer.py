@@ -14,6 +14,7 @@ import re
 import zipfile
 
 from . import __version__
+from .mototrbo import FileCollector, build_networks, capmax_updates
 
 MAX_UPLOAD = 128 * 1024 * 1024
 MAX_UNPACKED = 512 * 1024 * 1024
@@ -85,6 +86,28 @@ def validate_options(options: dict | None) -> dict:
     options = dict(options or {})
     if options.get("profile", "auto") not in ("auto", "standard", "hytera"):
         raise AnalysisError("Profilo non riconosciuto.")
+    group = options.get("capacity_plus_group")
+    if group and (not isinstance(group, str) or not re.fullmatch(r"[A-Z0-9_-]{1,32}", group)):
+        raise AnalysisError("Gruppo Capacity Plus: usa 1–32 lettere maiuscole, numeri, trattini o underscore.")
+    entries = options.get("channel_map", [])
+    if not isinstance(entries, list) or len(entries) > 4096:
+        raise AnalysisError("Mappa canali non valida: massimo 4096 voci.")
+    mapping = {}
+    for row in entries:
+        try:
+            key, site, channel = row["network"], int(row["site"]), int(row["channel"])
+            hz = Decimal(str(row["frequency_mhz"])) * 1_000_000
+            if (not isinstance(key, str) or not re.fullmatch(r"(?:CAPACITY_PLUS|CONNECT_PLUS):[A-Z0-9_-]{1,32}", key)
+                    or not 0 <= site <= 255 or not 1 <= channel <= (15 if key.startswith("CONNECT_PLUS:") else 8)
+                    or hz != hz.to_integral_value() or not 1_000_000 <= hz <= 2_000_000_000):
+                raise ValueError()
+            ident = key, site, channel
+            if ident in mapping and mapping[ident] != int(hz):
+                raise ValueError()
+            mapping[ident] = int(hz)
+        except (KeyError, ValueError, TypeError, InvalidOperation, OverflowError):
+            raise AnalysisError("Mappa Motorola non valida o in conflitto: rete; sito; LCN 1–8 Capacity Plus o 1–15 Connect Plus; RX MHz.") from None
+    options["channel_frequencies"] = mapping
     if options.get("frequency_mhz") not in (None, ""):
         try:
             hz = Decimal(str(options["frequency_mhz"])) * 1_000_000
@@ -145,7 +168,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     path = pathlib.Path(path)
     upload_name = upload_name or path.name
     options = validate_options(options)
-    inventories, observed, neighbors, standard_grants = [], [], [], []
+    inventories, observed, neighbors, standard_grants, motorola_observed = [], [], [], [], []
+    motorola_unverified = []
     excluded = collections.Counter()
     excluded_examples, protected, grant_checks = [], {}, collections.Counter()
     expected_bytes = 0
@@ -159,6 +183,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             brands = collections.defaultdict(collections.Counter)
             cc_counts = collections.defaultdict(collections.Counter)
             nb_local, grants_local = {}, {}
+            capmax_modes = collections.Counter()
+            motorola = FileCollector(name, inv["frequency_hz"], options.get("capacity_plus_group"))
             with opener() as stream:
                 iterator = iter(_lines(stream))
                 first_line = next(iterator, "")
@@ -187,6 +213,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     if "SYNC LOSS" in line:
                         inv["sync_loss"] += 1
                         continue
+                    motorola.feed(line, line_no, stamp[1], crc_valid)
                     if not any(t in line for t in ("ALOHA", "NEIGHBOR", "ANNOUNCEMENT", "CSBK", "CHANNEL GRANT")):
                         continue
                     # A continuation is not an independent single-block CSBK. Even when
@@ -233,6 +260,18 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         cc = re.search(r"CC:(\d+)", line)
                         if cc:
                             cc_counts[ident][int(cc[1])] += 1
+                    elif fid == 16 and opcode in (33, 34):
+                        if not valid or pf:
+                            excluded["capacity_max_update_crc_or_protection"] += 1
+                            continue
+                        mode = "Open System" if opcode == 33 else "Advantage"
+                        capmax_modes[mode] += 1
+                        for channel, timeslots, mode in capmax_updates(frame):
+                            kind = "capacity_max_" + ("open" if opcode == 33 else "advantage") + "_update"
+                            entry = grants_local.setdefault((channel, kind), {"channel": channel, "count": 0,
+                                    "kind": kind, "timeslots": timeslots, "example": evidence})
+                            entry["timeslots"] = sorted(set(entry["timeslots"]) | set(timeslots))
+                            entry["count"] += 1
                     elif valid and 48 <= opcode <= 56:
                         if pf or fid != 0:
                             key = (inv["frequency_hz"], h)
@@ -244,12 +283,18 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                             if channel in (0, 4095):
                                 excluded["grant_null_or_absolute_requires_continuation"] += 1
                                 continue
-                            entry = grants_local.setdefault(channel, {"channel": channel, "count": 0, "example": evidence})
+                            entry = grants_local.setdefault((channel, "standard_grant"), {"channel": channel, "kind": "standard_grant", "count": 0, "example": evidence})
                             entry["count"] += 1
             inventories.append(inv)
+            motorola_result = motorola.finish()
+            excluded.update(motorola.excluded)
+            motorola_unverified.extend(motorola.unverified.values())
+            if motorola_result:
+                motorola_observed.append(motorola_result)
             total = sum(identities.values())
             if not identities:
-                excluded["files_without_confirmed_aloha"] += 1
+                if not motorola_result:
+                    excluded["files_without_confirmed_aloha"] += 1
                 continue
             ident, count = identities.most_common(1)[0]
             if count < 3 or count / total < .9:
@@ -257,9 +302,11 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 continue
             brand_counts = brands[ident]
             brand = next((b for b in ("Hytera Tier III Trunking", "Capacity Max Tier III Trunking") if brand_counts[b] >= 3), "Tier III Trunking")
+            if sum(capmax_modes.values()) >= 3 and not brand.startswith("Hytera"):
+                brand = "Capacity Max Tier III Trunking"
             obs = {"identity": ident, "frequency_hz": inv["frequency_hz"], "brand": brand,
                    "cc": cc_counts[ident].most_common(1)[0][0] if cc_counts[ident] else None,
-                   "aloha_crc_valid": count, "file": name}
+                   "aloha_crc_valid": count, "file": name, "modes": sorted(capmax_modes)}
             observed.append(obs)
             for entry in nb_local.values():
                 if entry["src"] != ident or entry["src"][:2] != entry["dst"][:2]:
@@ -269,11 +316,11 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             for entry in grants_local.values():
                 standard_grants.append({**entry, "source_identity": ident})
 
-    if not observed:
-        raise AnalysisError("Nessun controllo identificato con almeno 3 ALOHA ripetuti e CRC valido. Carica i decoded_messages, non soltanto call_events; non verranno inventati siti da messaggi corrotti.")
+    if not observed and not motorola_observed:
+        raise AnalysisError("Nessun controllo o sito identificato con almeno 3 messaggi coerenti e CRC valido (ALOHA Tier III, SLC Connect Plus/Capacity Plus o Neighbor Capacity Plus). Carica i decoded_messages con MSG grezzi, non soltanto call_events.")
     networks = []
     group_keys = sorted({o["identity"][:2] for o in observed})
-    if options.get("plan") and len(group_keys) > 1 and not options.get("plan_network"):
+    if options.get("plan") and len(group_keys) + len({o["identity"][:2] for o in motorola_observed}) > 1 and not options.get("plan_network"):
         raise AnalysisError("La cattura contiene più reti: indica a quale rete applicare il piano manuale (es. LARGE:12).")
     for model, net in group_keys:
         key = f"{model}:{net}"
@@ -348,19 +395,26 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 continue
             hz = plan_frequency(plan, grant["channel"])
             traffic.append({"site": grant["source_identity"][2], "channel": grant["channel"], "count": grant["count"], "freq_mhz": mhz(hz),
-                            "tag": "P" if hz else "U", "status": "standard_grant_frequency_not_received", "evidence": grant["example"]})
+                            "tag": "P" if hz else "U", "status": grant["kind"] + "_frequency_not_received",
+                            "role": "traffic", "timeslots": grant.get("timeslots", []), "evidence": grant["example"]})
         networks.append({"key": key, "model": model, "network": net, "brand": obs[0]["brand"], "profile": "hytera-experimental" if use_hytera else "standard",
-                         "nodes": nodes, "edges": edges, "traffic": traffic, "plan": plan, "warnings": warnings})
+                         "protocol": "CAPACITY_MAX" if any("Capacity Max" in o["brand"] for o in obs) else "TIER_III",
+                         "modes": sorted({m for o in obs for m in o["modes"]}),
+                         "nodes": nodes, "edges": edges, "traffic": traffic, "channels": traffic, "plan": plan, "warnings": warnings})
+    networks.extend(build_networks(motorola_observed, options["channel_frequencies"], mhz))
+    for net in networks:
+        if net["model"] in ("CAPACITY_PLUS", "CONNECT_PLUS") and options.get("plan") and options.get("plan_network", net["key"]) == net["key"]:
+            net["warnings"].append("Piano lineare ignorato per questa famiglia Motorola: usa una mappa LCN/frequenza specifica per sito.")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
-    return {"schema_version": 1, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
+    return {"schema_version": 2, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
             "input_sha256": digest, "unpacked_bytes": expected_bytes, "networks": networks, "files": inventories,
             "summary": {"networks": len(networks), "messages": sum(f["messages"] for f in inventories),
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
                         "neighbor_crc_valid": sum(e["count"] for n in networks for e in n["edges"])},
             "excluded": dict(excluded), "excluded_examples": excluded_examples,
             "grant_crc_checks": [{"crc": k[0], "decoder_status": k[1], "count": v} for k, v in sorted(grant_checks.items())],
-            "protected_or_vendor_grants": list(protected.values())}
+            "protected_or_vendor_grants": list(protected.values()), "motorola_unverified": motorola_unverified}
 
 
 def _prepend(first, iterator):
