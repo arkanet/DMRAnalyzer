@@ -1,0 +1,375 @@
+"""Streaming log reader. Received frequencies and inferred channel numbers stay separate."""
+
+from __future__ import annotations
+
+import binascii
+import collections
+from contextlib import contextmanager
+import csv
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+import hashlib
+import pathlib
+import re
+import zipfile
+
+from . import __version__
+
+MAX_UPLOAD = 128 * 1024 * 1024
+MAX_UNPACKED = 512 * 1024 * 1024
+MAX_MEMBER = 256 * 1024 * 1024
+MAX_LINE = 256 * 1024
+MAX_MEMBERS = 1000
+MODELS = ("TINY", "SMALL", "LARGE", "HUGE")
+SITE_BITS = (3, 5, 8, 10)
+STEPS = (5000, 6250, 10000, 12500, 15000, 20000, 25000, 30000)
+RAW = re.compile(r"(?:MSG:| )([0-9A-F]{24})$")
+STAMP = re.compile(r"^\d{8} \d{6},(PASSED|FAILED),")
+FREQUENCY = re.compile(r"(?:^|_)(\d{6,10})_Hz(?:_|\.)", re.I)
+
+
+class AnalysisError(ValueError):
+    pass
+
+
+def crc_valid(frame: bytes) -> bool:
+    return len(frame) == 12 and (binascii.crc_hqx(frame[:10], 0) ^ 0x5A5A) == int.from_bytes(frame[10:], "big")
+
+
+def identity(value: int, with_par: bool = True) -> tuple[str, int, int]:
+    code = value >> 2 if with_par else value
+    model = (code >> 12) & 3
+    bits = SITE_BITS[model]
+    return MODELS[model], (code & 4095) >> bits, code & ((1 << bits) - 1)
+
+
+def bits(frame: bytes, start: int, length: int) -> int:
+    return (int.from_bytes(frame, "big") >> (96 - start - length)) & ((1 << length) - 1)
+
+
+def mhz(hz: int | None) -> str:
+    return f"{hz / 1_000_000:.5f}" if hz is not None else "non determinata"
+
+
+def frequency_from_name(name: str) -> int | None:
+    match = FREQUENCY.search(pathlib.PurePosixPath(name).name)
+    return int(match[1]) if match else None
+
+
+def fit_plan(anchors: list[tuple[int, int]]) -> dict | None:
+    """Accept only an exact, positive, standard-spacing fit with distinct anchors."""
+    anchors = sorted(set(anchors))
+    if len(anchors) < 2 or len({k for k, _ in anchors}) < 2:
+        return None
+    first = anchors[0]
+    second = next(a for a in anchors if a[0] != first[0])
+    step = Fraction(second[1] - first[1], second[0] - first[0])
+    if step.denominator != 1 or int(step) not in STEPS:
+        return None
+    step = int(step)
+    intercept = first[1] - first[0] * step
+    if any(intercept + k * step != hz for k, hz in anchors):
+        return None
+    return {"first_lcn": first[0], "base_hz": first[1], "step_hz": step,
+            "anchor_count": len(anchors), "origin": "inferred", "confidence": "candidate"}
+
+
+def plan_frequency(plan: dict | None, channel: int | None) -> int | None:
+    if plan is None or channel is None:
+        return None
+    hz = plan["base_hz"] + (channel - plan["first_lcn"]) * plan["step_hz"]
+    return hz if 0 < hz <= 2_000_000_000 else None
+
+
+def validate_options(options: dict | None) -> dict:
+    options = dict(options or {})
+    if options.get("profile", "auto") not in ("auto", "standard", "hytera"):
+        raise AnalysisError("Profilo non riconosciuto.")
+    if options.get("frequency_mhz") not in (None, ""):
+        try:
+            hz = Decimal(str(options["frequency_mhz"])) * 1_000_000
+            if hz != hz.to_integral_value() or not 1_000_000 <= hz <= 2_000_000_000:
+                raise ValueError()
+            options["frequency_hz"] = int(hz)
+        except (ValueError, InvalidOperation, OverflowError):
+            raise AnalysisError("Frequenza del log non valida.") from None
+    plan = options.get("plan")
+    if plan:
+        try:
+            first = int(plan["first_lcn"])
+            base = Decimal(str(plan["base_mhz"])) * 1_000_000
+            step = Decimal(str(plan["step_khz"])) * 1000
+            if not (0 <= first <= 4094 and base == base.to_integral_value() and 1_000_000 <= base <= 2_000_000_000 and step in STEPS):
+                raise ValueError()
+            options["plan"] = {"first_lcn": first, "base_hz": int(base), "step_hz": int(step),
+                               "origin": "user", "confidence": "candidate", "anchor_count": 0}
+        except (KeyError, ValueError, TypeError, InvalidOperation, OverflowError):
+            raise AnalysisError("Piano manuale non valido: controlla primo LCN, frequenza base e passo.") from None
+    return options
+
+
+@contextmanager
+def input_members(path: pathlib.Path, upload_name: str):
+    """No archive entry is ever extracted onto the filesystem."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            members = [m for m in archive.infolist() if not m.is_dir() and
+                       pathlib.PurePosixPath(m.filename).suffix.lower() in (".log", ".txt") and
+                       not m.filename.startswith("__MACOSX/")]
+            if not members:
+                raise AnalysisError("Lo ZIP non contiene file .log o .txt.")
+            if len(members) > MAX_MEMBERS or sum(m.file_size for m in members) > MAX_UNPACKED:
+                raise AnalysisError("Archivio troppo grande: massimo 1000 log e 512 MiB non compressi.")
+            if any(m.file_size > MAX_MEMBER or m.flag_bits & 1 for m in members):
+                raise AnalysisError("Log oltre 256 MiB o archivio cifrato: suddividi i file o rimuovi la password.")
+            yield [(m.filename, m.file_size, lambda m=m: archive.open(m)) for m in members]
+    else:
+        if pathlib.Path(upload_name).suffix.lower() not in (".log", ".txt"):
+            raise AnalysisError("Seleziona uno ZIP oppure un log SDRTrunk .log/.txt.")
+        if path.stat().st_size > MAX_MEMBER:
+            raise AnalysisError("Il log supera 256 MiB.")
+        yield [(upload_name, path.stat().st_size, lambda: path.open("rb"))]
+
+
+def _lines(stream):
+    while True:
+        raw = stream.readline(MAX_LINE + 1)
+        if not raw:
+            break
+        if len(raw) > MAX_LINE:
+            raise AnalysisError("Una riga supera 256 KiB: il file non sembra un log SDRTrunk valido.")
+        yield raw.decode("utf-8-sig", errors="replace").rstrip("\r\n")
+
+
+def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: str | None = None) -> dict:
+    path = pathlib.Path(path)
+    upload_name = upload_name or path.name
+    options = validate_options(options)
+    inventories, observed, neighbors, standard_grants = [], [], [], []
+    excluded = collections.Counter()
+    excluded_examples, protected, grant_checks = [], {}, collections.Counter()
+    expected_bytes = 0
+    with input_members(path, upload_name) as members:
+        for name, size, opener in members:
+            expected_bytes += size
+            inv = {"name": name, "bytes": size, "frequency_hz": frequency_from_name(name) or options.get("frequency_hz"),
+                   "messages": 0, "passed": 0, "failed": 0, "sync_loss": 0, "first": None, "last": None,
+                   "neighbor_crc_valid": 0, "neighbor_crc_bad": 0, "kind": "decoded"}
+            identities = collections.Counter()
+            brands = collections.defaultdict(collections.Counter)
+            cc_counts = collections.defaultdict(collections.Counter)
+            nb_local, grants_local = {}, {}
+            with opener() as stream:
+                iterator = iter(_lines(stream))
+                first_line = next(iterator, "")
+                if first_line.startswith("TIMESTAMP,"):
+                    inv["kind"] = "events"
+                    # The event CSV is inventory only, never independent proof of a channel map.
+                    reader = csv.DictReader(_prepend(first_line, iterator))
+                    event_types, ids = collections.Counter(), set()
+                    for row in reader:
+                        if len(ids) >= 500_000:
+                            raise AnalysisError("Troppi eventi nel CSV: suddividi la cattura.")
+                        event_types[row.get("EVENT", "Unknown")] += 1
+                        if row.get("EVENT_ID"):
+                            ids.add(row["EVENT_ID"])
+                    inv.update(event_rows=sum(event_types.values()), event_types=dict(event_types), unique_event_ids=len(ids))
+                    inventories.append(inv)
+                    continue
+                for line_no, line in enumerate(_prepend(first_line, iterator), 1):
+                    stamp = STAMP.match(line)
+                    if not stamp:
+                        continue
+                    inv["messages"] += 1
+                    inv[stamp[1].lower()] += 1
+                    inv["first"] = inv["first"] or line[:15]
+                    inv["last"] = line[:15]
+                    if "SYNC LOSS" in line:
+                        inv["sync_loss"] += 1
+                        continue
+                    if not any(t in line for t in ("ALOHA", "NEIGHBOR", "ANNOUNCEMENT", "CSBK", "CHANNEL GRANT")):
+                        continue
+                    # A continuation is not an independent single-block CSBK. Even when
+                    # its bytes happen to match a known word, don't silently repair the
+                    # decoder's container type or apply the single-block CRC mask.
+                    if "MULTI-BLOCK" in line:
+                        excluded["mbc_not_assembled"] += 1
+                        continue
+                    if any(t in line for t in ("FLC ", "UDT HEADER", "DATA HEADER", "ENCRYPTION HEADER")):
+                        continue
+                    match = RAW.search(line)
+                    if not match:
+                        continue
+                    h = match[1]
+                    frame = bytes.fromhex(h)
+                    valid = crc_valid(frame)
+                    opcode, fid = frame[0] & 63, frame[1]
+                    pf = bool(frame[0] & 64)
+                    evidence = {"file": name, "line": line_no, "timestamp": line[:15], "raw": h,
+                                "decoder_status": stamp[1]}
+                    if re.search(r"CHANNEL GRANT(?=\s|$)", line):
+                        grant_checks[("valid" if valid else "bad", stamp[1])] += 1
+                    if opcode == 40 and fid in (0, 8, 104) and frame[2] >> 3 == 6:
+                        if not valid or pf:
+                            inv["neighbor_crc_bad"] += 1
+                            excluded["neighbor_crc_or_protection"] += 1
+                            if len(excluded_examples) < 30:
+                                excluded_examples.append({**evidence, "reason": "neighbor_crc_or_protection"})
+                            continue
+                        src = identity(int.from_bytes(frame[5:7], "big"))
+                        dst = identity(bits(frame, 21, 14), False)
+                        p2 = int.from_bytes(frame[7:10], "big")
+                        key = (src, dst, p2, fid)
+                        entry = nb_local.setdefault(key, {"src": src, "dst": dst, "native": p2 & 4095,
+                                "hytera_index": (p2 >> 11) & 4095, "p2": f"{p2:06X}", "fid": fid,
+                                "count": 0, "example": evidence})
+                        entry["count"] += 1
+                        inv["neighbor_crc_valid"] += 1
+                    elif opcode == 25 and fid in (0, 8, 16, 104) and valid and not pf and "ALOHA" in line:
+                        ident = identity(int.from_bytes(frame[5:7], "big"))
+                        identities[ident] += 1
+                        brands[ident]["Hytera Tier III Trunking" if fid in (8, 104) else
+                                      "Capacity Max Tier III Trunking" if fid == 16 else "Tier III Trunking"] += 1
+                        cc = re.search(r"CC:(\d+)", line)
+                        if cc:
+                            cc_counts[ident][int(cc[1])] += 1
+                    elif valid and 48 <= opcode <= 56:
+                        if pf or fid != 0:
+                            key = (inv["frequency_hz"], h)
+                            entry = protected.setdefault(key, {**evidence, "frequency_hz": inv["frequency_hz"], "opcode": opcode,
+                                        "fid": fid, "pf": int(pf), "field12_not_a_verified_lcn": bits(frame, 16, 12), "count": 0})
+                            entry["count"] += 1
+                        else:
+                            channel = bits(frame, 16, 12)
+                            if channel in (0, 4095):
+                                excluded["grant_null_or_absolute_requires_continuation"] += 1
+                                continue
+                            entry = grants_local.setdefault(channel, {"channel": channel, "count": 0, "example": evidence})
+                            entry["count"] += 1
+            inventories.append(inv)
+            total = sum(identities.values())
+            if not identities:
+                excluded["files_without_confirmed_aloha"] += 1
+                continue
+            ident, count = identities.most_common(1)[0]
+            if count < 3 or count / total < .9:
+                excluded["ambiguous_source_identity"] += 1
+                continue
+            brand_counts = brands[ident]
+            brand = next((b for b in ("Hytera Tier III Trunking", "Capacity Max Tier III Trunking") if brand_counts[b] >= 3), "Tier III Trunking")
+            obs = {"identity": ident, "frequency_hz": inv["frequency_hz"], "brand": brand,
+                   "cc": cc_counts[ident].most_common(1)[0][0] if cc_counts[ident] else None,
+                   "aloha_crc_valid": count, "file": name}
+            observed.append(obs)
+            for entry in nb_local.values():
+                if entry["src"] != ident or entry["src"][:2] != entry["dst"][:2]:
+                    excluded["neighbor_identity_mismatch"] += entry["count"]
+                    continue
+                neighbors.append(entry)
+            for entry in grants_local.values():
+                standard_grants.append({**entry, "source_identity": ident})
+
+    if not observed:
+        raise AnalysisError("Nessun controllo identificato con almeno 3 ALOHA ripetuti e CRC valido. Carica i decoded_messages, non soltanto call_events; non verranno inventati siti da messaggi corrotti.")
+    networks = []
+    group_keys = sorted({o["identity"][:2] for o in observed})
+    if options.get("plan") and len(group_keys) > 1 and not options.get("plan_network"):
+        raise AnalysisError("La cattura contiene più reti: indica a quale rete applicare il piano manuale (es. LARGE:12).")
+    for model, net in group_keys:
+        key = f"{model}:{net}"
+        obs = [o for o in observed if o["identity"][:2] == (model, net)]
+        nb = [n for n in neighbors if n["src"][:2] == (model, net)]
+        site_ids = sorted({o["identity"][2] for o in obs} | {n["dst"][2] for n in nb})
+        dominant = {}
+        for site in site_ids:
+            frequencies = collections.Counter(o["frequency_hz"] for o in obs if o["identity"][2] == site and o["frequency_hz"])
+            dominant[site] = frequencies
+        native_idx, hytera_idx = {}, {}
+        for site in site_ids:
+            for field, dest in (("native", native_idx), ("hytera_index", hytera_idx)):
+                counts = collections.Counter()
+                for n in nb:
+                    if n["dst"][2] == site:
+                        counts[n[field]] += n["count"]
+                if counts:
+                    value, amount = counts.most_common(1)[0]
+                    if amount / sum(counts.values()) >= .9 and 0 < value < 4095:
+                        dest[site] = value
+        def anchors(indices):
+            return [(indices[s], next(iter(dominant[s]))) for s in site_ids if s in indices and len(dominant[s]) == 1]
+        profile = options.get("profile", "auto")
+        is_hytera = any(o["brand"].startswith("Hytera") for o in obs)
+        hyp_plan = fit_plan(anchors(hytera_idx)) if is_hytera else None
+        use_hytera = profile == "hytera" or (profile == "auto" and is_hytera and hyp_plan is not None)
+        indices = hytera_idx if use_hytera else native_idx
+        plan = fit_plan(anchors(indices))
+        warnings = []
+        if use_hytera:
+            warnings.append("Profilo Neighbor Hytera sperimentale: campo P2 spostato, non una specifica del costruttore. LCN* candidati; [R] certifica solo la frequenza e l'identità ricevuta.")
+        elif is_hytera:
+            warnings.append("Non ci sono abbastanza ancore coerenti per ricostruire il campo Hytera: sono mostrati gli LCN nativi annunciati senza forzare frequenze.")
+        if options.get("plan") and options.get("plan_network", key) == key:
+            supplied = options["plan"]
+            if any(plan_frequency(supplied, k) != hz for k, hz in anchors(indices)):
+                warnings.append("Il piano manuale contraddice una frequenza ricevuta: non è stato applicato.")
+            else:
+                plan = dict(supplied)
+        if not plan:
+            warnings.append("Piano di frequenza non determinato: servono almeno due ancore con LCN distinti e passo coerente, oppure un piano manuale verificato.")
+        if plan and plan["origin"] == "inferred":
+            warnings.append(f"Piano inferito da {plan['anchor_count']} ancore: le frequenze non ricevute restano [P]. Il fit esatto non dimostra l'unicità della numerazione LPCN.")
+        nodes = []
+        for site in site_ids:
+            local = [o for o in obs if o["identity"][2] == site]
+            known_hz = sorted(dominant[site])
+            channel = indices.get(site)
+            hz = known_hz[0] if len(known_hz) == 1 else plan_frequency(plan, channel)
+            tag = "R" if len(known_hz) == 1 else "P" if hz is not None else "U"
+            if len(known_hz) > 1:
+                hz, tag = None, "U"
+                warnings.append(f"Site {site}: ricevuto su più frequenze; nessun controllo unico viene scelto automaticamente.")
+            nodes.append({"site": site, "channel": channel, "channel_status": "candidate" if use_hytera else "announced" if channel is not None else "unknown",
+                          "freq_hz": hz, "freq_mhz": mhz(hz), "tag": tag, "received_frequencies": known_hz,
+                          "cc": collections.Counter(o["cc"] for o in local if o["cc"] is not None).most_common(1)[0][0] if any(o["cc"] is not None for o in local) else None,
+                          "aloha_crc_valid": sum(o["aloha_crc_valid"] for o in local), "brand": local[0]["brand"] if local else obs[0]["brand"],
+                          "announced_by": sorted({n["src"][2] for n in nb if n["dst"][2] == site}), "outgoing": sorted({n["dst"][2] for n in nb if n["src"][2] == site}),
+                          "received": bool(local)})
+        index = {n["site"]: n for n in nodes}
+        edges = []
+        for source, target in sorted({(n["src"][2], n["dst"][2]) for n in nb}):
+            entries = [n for n in nb if n["src"][2] == source and n["dst"][2] == target]
+            edges.append({"source": source, "destination": target, "count": sum(e["count"] for e in entries),
+                          "channel": index[target]["channel"], "freq_mhz": index[target]["freq_mhz"], "tag": index[target]["tag"],
+                          "native_channels": sorted({e["native"] for e in entries}), "p2": sorted({e["p2"] for e in entries}),
+                          "evidence": [e["example"] for e in entries][:4]})
+        traffic = []
+        for grant in standard_grants:
+            if grant["source_identity"][:2] != (model, net):
+                continue
+            hz = plan_frequency(plan, grant["channel"])
+            traffic.append({"site": grant["source_identity"][2], "channel": grant["channel"], "count": grant["count"], "freq_mhz": mhz(hz),
+                            "tag": "P" if hz else "U", "status": "standard_grant_frequency_not_received", "evidence": grant["example"]})
+        networks.append({"key": key, "model": model, "network": net, "brand": obs[0]["brand"], "profile": "hytera-experimental" if use_hytera else "standard",
+                         "nodes": nodes, "edges": edges, "traffic": traffic, "plan": plan, "warnings": warnings})
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
+    return {"schema_version": 1, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
+            "input_sha256": digest, "unpacked_bytes": expected_bytes, "networks": networks, "files": inventories,
+            "summary": {"networks": len(networks), "messages": sum(f["messages"] for f in inventories),
+                        "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
+                        "neighbor_crc_valid": sum(e["count"] for n in networks for e in n["edges"])},
+            "excluded": dict(excluded), "excluded_examples": excluded_examples,
+            "grant_crc_checks": [{"crc": k[0], "decoder_status": k[1], "count": v} for k, v in sorted(grant_checks.items())],
+            "protected_or_vendor_grants": list(protected.values())}
+
+
+def _prepend(first, iterator):
+    yield first
+    yield from iterator
+
+
+def _digest(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()

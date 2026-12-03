@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DMRAnalyzer · Carica una cattura</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main>
+<nav class="topbar"><a class="brand" href="/">DMRAnalyzer</a><span class="badge">Analisi locale · SDRTrunk</span></nav>
+<header class="hero"><div class="eyebrow">DAL LOG ALLA STRUTTURA DELLA RETE</div><h1>Carica la cattura.<br>Esplora la rete DMR.</h1><p class="dim">Controlli ricevuti, Neighbor, canalizzazione ed evidenze in un rapporto navigabile. Con un controllo indipendente del CRC e una distinzione esplicita fra dati ricevuti e frequenze previste.</p></header>
+<div class="grid"><section class="panel"><h2>Nuova analisi</h2><form id="upload-form">
+<label class="drop" id="drop-zone"><strong>Trascina qui il tuo archivio</strong><span>ZIP con più log, oppure un singolo .log / .txt</span><input id="capture-file" type="file" accept=".zip,.log,.txt" aria-label="File SDRTrunk da analizzare"></label>
+<div id="file-name" class="file-name" aria-live="polite">Nessun file selezionato</div>
+<p class="form-note">Carica i <code>decoded_messages</code>. Puoi aggiungere i <code>call_events</code> nello ZIP: saranno inventariati, senza usarli come prova indipendente degli LCN. Massimo 128 MiB caricati e 512 MiB non compressi.</p>
+<details><summary>Opzioni di canalizzazione</summary><div class="form-grid">
+<label class="field">Profilo<select id="profile"><option value="auto">Automatico</option><option value="standard">Neighbor standard ETSI</option><option value="hytera">Hytera sperimentale</option></select><span>Automatico prova il campo Hytera solo quando le ancore permettono un fit esatto.</span></label>
+<label class="field">Frequenza se assente nel nome (MHz)<input id="frequency" type="number" step="0.000001" min="1" max="2000" placeholder="es. 420.77500"><span>Nei log SDRTrunk viene normalmente letta da “_420775000_Hz”.</span></label></div>
+<label class="check"><input type="checkbox" id="manual">Usa un piano manuale</label>
+<div id="manual-fields" class="form-grid" hidden>
+<label class="field">Primo LCN<input id="first-lcn" type="number" min="0" max="4094" value="1"></label><label class="field">Frequenza RX del primo LCN (MHz)<input id="base" type="number" min="1" max="2000" step="0.000001" placeholder="es. 410.00000"></label>
+<label class="field">Passo (kHz)<select id="step"><option>5</option><option>6.25</option><option>10</option><option selected>12.5</option><option>15</option><option>20</option><option>25</option><option>30</option></select></label><label class="field">Rete del piano<input id="plan-network" placeholder="es. LARGE:12"><span>Obbligatoria se la cattura contiene più reti.</span></label></div>
+<p class="form-note">Un piano che contraddice una frequenza ricevuta non viene applicato. Le estensioni Hytera non documentate restano ipotesi, anche con CRC valido.</p></details>
+<div id="error" class="error" role="alert" hidden></div><progress id="progress" max="100" value="0" hidden></progress><div id="status" class="status" aria-live="polite"></div>
+<div class="controls"><button id="analyze" class="primary" type="submit">Analizza cattura</button><button id="demo" class="secondary" type="button">Prova un esempio</button></div></form></section>
+<aside class="panel"><div class="eyebrow">COSA OTTIENI</div><h2>Un rapporto da conservare</h2><ul class="features"><li>Grafo degli annunci fra siti e matrice Neighbor.</li><li>Tabella dei controlli, filtri e dettaglio di ogni sito.</li><li>Struttura completa con rientri in TXT.</li><li>CSV dei siti e dei Neighbor, con frequenze e provenienza.</li><li>Evidenze JSON e rapporto HTML autonomo.</li><li>Un unico ZIP con tutti gli export.</li></ul>
+<div class="notice"><b>[R] Ricevuto · [P] Previsto · [U] Non determinato</b><p>Le frequenze ricevute e i numeri LCN sono verifiche diverse. L’asterisco LCN* identifica una ricostruzione sperimentale.</p></div><p class="dim">I file vengono elaborati dal server locale sul tuo computer. Non sono caricati su servizi esterni e i rapporti temporanei vengono rimossi quando chiudi l’app.</p><p class="form-note">Il programma identifica i controlli da ALOHA ripetuti con CRC valido. Una cattura insufficiente o corrotta produce un messaggio esplicito, non una rete inventata.</p></aside></div>
+<footer class="foot">DMRAnalyzer · Python 3.10+ · Nessuna dipendenza esterna</footer>
+</main></body></html>

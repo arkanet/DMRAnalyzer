@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dmranalyzer"
+version = "0.1.0"
+description = "Analizzatore locale dei log SDRTrunk DMR Tier III"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+dmranalyzer = "dmranalyzer.server:main"
+
+[tool.setuptools.package-data]
+dmranalyzer = ["web/*.html", "web/*.js", "web/*.css"]

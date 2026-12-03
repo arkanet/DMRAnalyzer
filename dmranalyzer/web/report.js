@@ -1,0 +1,118 @@
+'use strict';
+const D = REPORT.data;
+const FILES = REPORT.files;
+const $ = id => document.getElementById(id);
+const count = n => Number(n).toLocaleString('it-IT');
+let current = D.networks[0];
+function node(tag, text, props = {}) { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; Object.assign(n, props); return n; }
+function badge(t) { return node('span', '[' + t + ']', {className: 'tag ' + t}); }
+function cell(row, value) { const td = node('td'); if (value instanceof Node) td.append(value); else td.textContent = value; row.append(td); }
+function table(headers, rows) {
+  const t = node('table'), head = node('thead'), hr = node('tr'), body = node('tbody');
+  headers.forEach(h => hr.append(node('th', h))); head.append(hr);
+  rows.forEach(r => { const tr = node('tr'); r.forEach(v => cell(tr, v)); body.append(tr); }); t.append(head, body); return t;
+}
+function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
+function sourceNodes() { return current.nodes.filter(n => n.received); }
+function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); }
+function selectNetwork() {
+  current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
+  $('title').textContent = current.brand + ' · NET ' + current.network + ' / ' + current.model;
+  const metrics = [[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'controlli ricevuti'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
+  $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
+  $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
+  $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option','Site '+n.site+' ['+n.tag+']',{value:String(n.site)})));
+  const p = current.plan;
+  $('plan').textContent = p ? 'Piano ' + (p.origin === 'user' ? 'manuale' : 'inferito da ' + p.anchor_count + ' ancore') + ': RX MHz = ' + (p.base_hz/1e6).toFixed(5) + ' + (LCN − ' + p.first_lcn + ') × ' + (p.step_hz/1e6).toFixed(5) + '. Le frequenze non ricevute restano [P].' : 'Nessun piano coerente determinato: nessuna frequenza viene inventata per i canali non mappati.';
+  renderTable(); renderMatrix(); renderTraffic(); chooseSite('all');
+}
+function renderTable() {
+  const filter = $('filter').value;
+  $('sites').replaceChildren(...current.nodes.filter(n => filter === 'all' || n.tag === filter).map(n => {
+    const row = node('tr'); row.dataset.site = String(n.site); row.tabIndex = 0;
+    [n.site, channel(n), n.freq_mhz, badge(n.tag), n.cc === null ? 'non verificato' : n.cc, n.announced_by.join(', ') || '—'].forEach(v => cell(row,v));
+    row.onclick = () => chooseSite(n.site); row.onkeydown = e => { if (e.key === 'Enter') chooseSite(n.site); }; return row;
+  }));
+}
+function details(value) {
+  const box = $('detail'); box.replaceChildren();
+  if (value === 'all') {
+    $('detail-title').textContent = 'Controlli ricevuti';
+    sourceNodes().forEach(n => { const p=node('p'); p.append(node('b','Site '+n.site+' · '+n.freq_mhz+' MHz '),badge(n.tag),node('br'),node('span','LCN '+channel(n)+' · CC '+(n.cc===null?'?':n.cc)+' · '+n.outgoing.length+' Neighbor distinti')); box.append(p); });
+    box.append(node('p','I siti soltanto annunciati non hanno Neighbor in uscita acquisiti. Gli annunci non vengono resi reciproci per ipotesi.',{className:'dim'})); return;
+  }
+  const n = current.nodes.find(n => n.site === Number(value));
+  $('detail-title').textContent = 'Site ' + n.site;
+  const summary=node('p'); summary.append(badge(n.tag),node('b',' '+n.freq_mhz+' MHz'),node('br'),node('span','LCN '+channel(n)+' · Color Code '+(n.cc===null?'non verificato':n.cc)));
+  box.append(summary,node('p','Annunciato da: '+(n.announced_by.join(', ')||'nessuno osservato')),node('h3','Neighbor annunciati dal sito'));
+  const edges=current.edges.filter(e=>e.source===n.site);
+  if (!edges.length) box.append(node('p',n.received?'Nessun annuncio valido osservato nella cattura.':'Non acquisiti: questo controllo non è stato ricevuto.',{className:'dim'}));
+  else { const wrap=node('div',undefined,{className:'scroll'}); wrap.append(table(['Site','LCN','RX MHz','Stato'],edges.map(e=>{ const target=current.nodes.find(n=>n.site===e.destination);return [e.destination,channel(target),e.freq_mhz,badge(e.tag)]; }))); box.append(wrap); }
+}
+function renderMatrix() {
+  const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
+  $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
+}
+function renderTraffic() {
+  if (!current.traffic.length) { $('traffic').replaceChildren(node('p','Nessun canale di traffico confermato da correlazione grant/RF.')); return; }
+  $('traffic').replaceChildren(table(['Site sorgente','LCN annunciato','RX dal piano','Stato','Grant validi'],current.traffic.map(t=>[t.site,t.channel,t.freq_mhz,badge(t.tag),t.count])));
+}
+function drawGraph(value) {
+  const svgNS='http://www.w3.org/2000/svg';
+  function s(tag,props={}){const n=document.createElementNS(svgNS,tag);Object.entries(props).forEach(([k,v])=>n.setAttribute(k,v));return n;}
+  let visible=current.nodes;
+  if(visible.length>60){
+    const ids=value==='all'?new Set(sourceNodes().slice(0,3).map(n=>n.site)):new Set([Number(value)]);
+    current.edges.forEach(e=>{if(ids.has(e.source)||ids.has(e.destination)){ids.add(e.source);ids.add(e.destination);}});
+    visible=current.nodes.filter(n=>ids.has(n.site)).slice(0,60);
+  }
+  const pos=new Map();visible.forEach((n,i)=>{const a=-Math.PI/2+2*Math.PI*i/visible.length;pos.set(n.site,{x:330+265*Math.cos(a),y:330+265*Math.sin(a)});});
+  const svg=s('svg',{viewBox:'0 0 660 660',role:'img','aria-label':'Annunci Neighbor della rete '+current.key});
+  const defs=s('defs'),marker=s('marker',{id:'arrow',viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'6',markerHeight:'6',orient:'auto-start-reverse'});marker.append(s('path',{d:'M0 0 L10 5 L0 10z',fill:'#a9bdcb'}));defs.append(marker);svg.append(defs);
+  current.edges.forEach(e=>{
+    if(!pos.has(e.source)||!pos.has(e.destination)||e.source===e.destination)return;
+    if(value!=='all'&&e.source!==Number(value)&&e.destination!==Number(value))return;
+    const p=pos.get(e.source),q=pos.get(e.destination),dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+    const x1=p.x+ux*29,y1=p.y+uy*29,x2=q.x-ux*35,y2=q.y-uy*35,cx=(x1+x2)/2-uy*20,cy=(y1+y2)/2+ux*20;
+    const active=value!=='all'&&e.source===Number(value);
+    const path=s('path',{d:'M'+x1+' '+y1+' Q'+cx+' '+cy+' '+x2+' '+y2,fill:'none',stroke:active?'#ffbb70':'#8fa6b6','stroke-opacity':value==='all'?'.30':'.90','stroke-width':active?'2.5':'1.4','marker-end':'url(#arrow)'});
+    const title=s('title');title.textContent='Site '+e.source+' annuncia Site '+e.destination+' · '+count(e.count)+' messaggi validi';path.append(title);svg.append(path);
+  });
+  visible.forEach(n=>{
+    const p=pos.get(n.site),color=n.tag==='R'?'#ffbb70':n.tag==='P'?'#8cc9df':'#aebfc9';
+    const group=s('g',{class:'node',tabindex:'0',role:'button','aria-label':'Site '+n.site+' '+n.freq_mhz+' MHz'});
+    group.append(s('circle',{cx:p.x,cy:p.y,r:29,fill:'#19252f',stroke:color,'stroke-width':Number(value)===n.site?4:2}));
+    const label=s('text',{x:p.x,y:p.y+2,fill:'#e9f1f5','text-anchor':'middle','font-size':17,'font-weight':700});label.textContent=n.site;
+    const state=s('text',{x:p.x,y:p.y+17,fill:color,'text-anchor':'middle','font-size':10});state.textContent='['+n.tag+']';group.append(label,state);
+    group.onclick=()=>chooseSite(n.site);group.onkeydown=e=>{if(e.key==='Enter')chooseSite(n.site);};svg.append(group);
+  });
+  $('graph').replaceChildren(svg);
+  if(visible.length<current.nodes.length)$('graph').append(node('p','Vista grafica limitata a 60 nodi. Tabelle ed export includono tutta la rete.',{className:'form-note'}));
+}
+function download(name,parts,type){const blob=new Blob(parts,{type}),url=URL.createObjectURL(blob),link=node('a',undefined,{href:url,download:name});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+function reportHTML(){return '<!doctype html>\n'+document.documentElement.outerHTML;}
+const zipTable=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
+function crc32(bytes){let c=0xFFFFFFFF;for(const b of bytes)c=zipTable[(c^b)&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function zip(entries){
+  const enc=new TextEncoder(),locals=[],centrals=[];let offset=0,centralSize=0;
+  for(const [name,text] of Object.entries(entries)){
+    const filename=enc.encode(name),data=enc.encode(text),crc=crc32(data),local=new Uint8Array(30+filename.length),v=new DataView(local.buffer);
+    v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x0800,true);v.setUint16(12,33,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,filename.length,true);local.set(filename,30);
+    const central=new Uint8Array(46+filename.length),c=new DataView(central.buffer);c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,33,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,filename.length,true);c.setUint32(42,offset,true);central.set(filename,46);
+    locals.push(local,data);centrals.push(central);offset+=local.length+data.length;centralSize+=central.length;
+  }
+  const end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,centrals.length,true);e.setUint16(10,centrals.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
+  return [...locals,...centrals,end];
+}
+document.querySelectorAll('[data-download]').forEach(button=>button.onclick=()=>{const name=button.dataset.download;download('DMRAnalyzer_'+name,[(name.endsWith('.csv')?'\ufeff':'')+FILES[name]],name.endsWith('.json')?'application/json':'text/plain;charset=utf-8');});
+$('save-html').onclick=()=>download('DMRAnalyzer_Report.html',[reportHTML()],'text/html;charset=utf-8');
+$('save-zip').onclick=()=>{const entries={'DMRAnalyzer_Report.html':reportHTML()};Object.entries(FILES).forEach(([name,text])=>entries[name]=(name.endsWith('.csv')?'\ufeff':'')+text);download('DMRAnalyzer_Rapporto.zip',zip(entries),'application/zip');};
+$('network').replaceChildren(...D.networks.map(n=>node('option',n.model+' · NET '+n.network+' · '+n.brand,{value:n.key})));
+$('network').onchange=selectNetwork;$('focus').onchange=()=>chooseSite($('focus').value);$('filter').onchange=renderTable;
+$('input-name').textContent=D.input_name+' · '+count(D.summary.messages)+' messaggi · '+D.networks.length+' reti';
+$('full-report').textContent=FILES['Rete.txt'];$('hash').textContent='SHA256 input: '+D.input_sha256;$('version').textContent='DMRAnalyzer '+D.version;
+$('captures').replaceChildren(...D.files.map(f=>{const row=node('tr');[f.name,count(f.messages),count(f.failed),count(f.sync_loss),(f.first||'—')+' — '+(f.last||'—')].forEach(v=>cell(row,v));return row;}));
+const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);
+$('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Neighbor con CRC ricalcolato valido e identità sorgente coerente.'),node('p',count(badGrants)+' righe etichettate come grant con MSG completo falliscono il CRC. '+count(protectedCount)+' blocchi grant protetti o vendor restano non interpretati.'),node('p','Il CRC a 16 bit non esclude ogni falso positivo: vengono richieste ripetizione e identità sorgente coerente. Le evidenze JSON conservano file, riga e messaggio esadecimale.'));
+if(location.protocol==='file:')$('new-analysis').hidden=true;
+selectNetwork();
