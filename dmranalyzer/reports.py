@@ -21,6 +21,7 @@ def csv_text(fields, records):
 
 def exports(data):
     sites, neighbors, channels = [], [], []
+    identifier_rows = {"radio": [], "talkgroup": [], "destination": []}
     lines = ["DMRAnalyzer - struttura delle reti", "Input: " + data["input_name"],
              "SHA256: " + data["input_sha256"], "",
              "[R] = frequenza di cattura e identita da messaggi ripetuti con CRC valido (ALOHA / SLC / Neighbor Cap+).",
@@ -83,6 +84,25 @@ def exports(data):
             channels.append((net["key"], t["site"], t["channel"], t.get("lsn", ""),
                              t.get("timeslot", "/".join(map(str, t.get("timeslots", [])))), t.get("role", "traffic"),
                              t["freq_mhz"], t["tag"], t["count"], t["status"], evidence["file"], evidence["line"], evidence["raw"]))
+        census = net.get("census", {})
+        lines += ["", "    IDENTIFICATIVI - ALL (un identificativo per rete)"]
+        for warning in census.get("warnings", []):
+            lines.append("        Nota: " + warning)
+        views = [("ALL", census.get("all", [])), *[("Site " + s if s != "unknown" else "Site non attribuito", records) for s, records in census.get("by_site", {}).items()]]
+        for scope, records in views:
+            if scope != "ALL":
+                lines += ["", "    IDENTIFICATIVI - " + scope]
+            for r in records:
+                site_names = ",".join("?" if s is None else str(s) for s in r["sites"])
+                peers = ",".join(f"{p['kind']}:{p['id']}" for p in r["peers"])
+                evidence = r["evidence"][0]
+                lines.append(f"        {r['kind']} ID:{r['id']} ({r['hex']}) | {r['classification']} {r['label']} | siti:{site_names} | osservazioni:{r['observations']} | eventi/file:{r['event_records']}")
+                identifier_rows[r["kind"]].append((net["key"], scope, r["id"], r["hex"], r["classification"], r["label"],
+                    r["classification_source"], site_names, r["observations"], r["event_records"], r["first_seen"] or "", r["last_seen"] or "",
+                    ",".join(r["roles"]), ",".join(map(str, r["lcns"])), ",".join(map(str, r["timeslots"])),
+                    ",".join(mhz_string(h) for h in r["frequencies_hz"]), peers,
+                    ",".join(f"{k}:{v}" for k,v in sorted(r["sources"].items())), ",".join(r["attribution"]),
+                    evidence["file"], evidence["line"]))
     lines += ["", "INTEGRITA E LIMITI", "Messaggi decodificati: " + str(data["summary"]["messages"]),
               "Neighbor con CRC ricalcolato valido e identita sorgente coerente: " + str(data["summary"]["neighbor_crc_valid"]),
               "Blocchi grant protetti o vendor non interpretati: " + str(sum(x["count"] for x in data["protected_or_vendor_grants"])),
@@ -97,11 +117,16 @@ def exports(data):
     for f in data["files"]:
         lines.append(f"{f['name']} | {f['bytes']} byte | {f['messages']} messaggi | {f['failed']} FAILED | {f['first']} - {f['last']}")
     lines += ["", "ESCLUSIONI", json.dumps(data["excluded"], ensure_ascii=False), "", "GRANT CON MSG: VERIFICA CRC", json.dumps(data["grant_crc_checks"], ensure_ascii=False)]
+    fields = ("Rete", "Vista", "ID", "Hex", "Classificazione", "Etichetta", "Origine_classificazione", "Siti", "Osservazioni", "Eventi_distinti_per_file",
+              "Prima_osservazione", "Ultima_osservazione", "Ruoli", "LCN", "TS", "RX_MHz", "Corrispondenti", "Fonti", "Attribuzione", "File_evidenza", "Riga")
     return {
         "Rete.txt": "\n".join(lines) + "\n",
         "Siti.csv": csv_text(("Rete", "Site", "LCN", "Stato_LCN", "RX_MHz", "Tag", "CC", "Annunciato_da", "Neighbor_in_uscita"), sites),
         "Neighbor.csv": csv_text(("Rete", "Sorgente", "Neighbor", "LCN", "RX_MHz", "Tag", "CRC_validi", "LCN_nativi", "P2", "File_evidenza", "Riga", "MSG", "Rest_LSN"), neighbors),
         "Canali.csv": csv_text(("Rete", "Site", "LCN", "LSN", "TS", "Ruolo", "RX_MHz", "Tag", "Messaggi", "Origine", "File_evidenza", "Riga", "MSG"), channels),
+        "Radio_ID.csv": csv_text(fields, identifier_rows["radio"]),
+        "Talkgroup.csv": csv_text(fields, identifier_rows["talkgroup"]),
+        "Destinazioni.csv": csv_text(fields, identifier_rows["destination"]),
         "Evidenze.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n",
     }
 

@@ -15,6 +15,8 @@ import zipfile
 
 from . import __version__
 from .mototrbo import FileCollector, build_networks, capmax_updates
+from . import census
+from .errors import AnalysisError
 
 MAX_UPLOAD = 128 * 1024 * 1024
 MAX_UNPACKED = 512 * 1024 * 1024
@@ -27,10 +29,6 @@ STEPS = (5000, 6250, 10000, 12500, 15000, 20000, 25000, 30000)
 RAW = re.compile(r"(?:MSG:| )([0-9A-F]{24})$")
 STAMP = re.compile(r"^\d{8} \d{6},(PASSED|FAILED),")
 FREQUENCY = re.compile(r"(?:^|_)(\d{6,10})_Hz(?:_|\.)", re.I)
-
-
-class AnalysisError(ValueError):
-    pass
 
 
 def crc_valid(frame: bytes) -> bool:
@@ -83,7 +81,7 @@ def plan_frequency(plan: dict | None, channel: int | None) -> int | None:
 
 
 def validate_options(options: dict | None) -> dict:
-    options = dict(options or {})
+    options = census.validate(dict(options or {}))
     if options.get("profile", "auto") not in ("auto", "standard", "hytera"):
         raise AnalysisError("Profilo non riconosciuto.")
     group = options.get("capacity_plus_group")
@@ -170,6 +168,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     options = validate_options(options)
     inventories, observed, neighbors, standard_grants, motorola_observed = [], [], [], [], []
     motorola_unverified = []
+    census_files, census_contexts = [], {}
     excluded = collections.Counter()
     excluded_examples, protected, grant_checks = [], {}, collections.Counter()
     expected_bytes = 0
@@ -185,12 +184,14 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             nb_local, grants_local = {}, {}
             capmax_modes = collections.Counter()
             motorola = FileCollector(name, inv["frequency_hz"], options.get("capacity_plus_group"))
+            identifiers = census.FileCensus(name, inv["frequency_hz"])
+            census_files.append(identifiers)
             with opener() as stream:
                 iterator = iter(_lines(stream))
                 first_line = next(iterator, "")
                 if first_line.startswith("TIMESTAMP,"):
                     inv["kind"] = "events"
-                    # The event CSV is inventory only, never independent proof of a channel map.
+                    # Event addresses are inventory, never proof of topology or CRC.
                     reader = csv.DictReader(_prepend(first_line, iterator))
                     event_types, ids = collections.Counter(), set()
                     for row in reader:
@@ -199,6 +200,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         event_types[row.get("EVENT", "Unknown")] += 1
                         if row.get("EVENT_ID"):
                             ids.add(row["EVENT_ID"])
+                        identifiers.event(row, reader.line_num)
                     inv.update(event_rows=sum(event_types.values()), event_types=dict(event_types), unique_event_ids=len(ids))
                     inventories.append(inv)
                     continue
@@ -214,6 +216,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         inv["sync_loss"] += 1
                         continue
                     motorola.feed(line, line_no, stamp[1], crc_valid)
+                    identifiers.decoded(line, line_no, stamp[1], crc_valid)
                     if not any(t in line for t in ("ALOHA", "NEIGHBOR", "ANNOUNCEMENT", "CSBK", "CHANNEL GRANT")):
                         continue
                     # A continuation is not an independent single-block CSBK. Even when
@@ -291,6 +294,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             motorola_unverified.extend(motorola.unverified.values())
             if motorola_result:
                 motorola_observed.append(motorola_result)
+                family, number, site = motorola_result["identity"]
+                census_contexts[name] = (f"{family}:{number}", site)
             total = sum(identities.values())
             if not identities:
                 if not motorola_result:
@@ -308,6 +313,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                    "cc": cc_counts[ident].most_common(1)[0][0] if cc_counts[ident] else None,
                    "aloha_crc_valid": count, "file": name, "modes": sorted(capmax_modes)}
             observed.append(obs)
+            census_contexts[name] = (f"{ident[0]}:{ident[1]}", ident[2])
             for entry in nb_local.values():
                 if entry["src"] != ident or entry["src"][:2] != entry["dst"][:2]:
                     excluded["neighbor_identity_mismatch"] += entry["count"]
@@ -316,7 +322,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             for entry in grants_local.values():
                 standard_grants.append({**entry, "source_identity": ident})
 
-    if not observed and not motorola_observed:
+    if not observed and not motorola_observed and not any(f.entries for f in census_files):
         raise AnalysisError("Nessun controllo o sito identificato con almeno 3 messaggi coerenti e CRC valido (ALOHA Tier III, SLC Connect Plus/Capacity Plus o Neighbor Capacity Plus). Carica i decoded_messages con MSG grezzi, non soltanto call_events.")
     networks = []
     group_keys = sorted({o["identity"][:2] for o in observed})
@@ -405,9 +411,10 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     for net in networks:
         if net["model"] in ("CAPACITY_PLUS", "CONNECT_PLUS") and options.get("plan") and options.get("plan_network", net["key"]) == net["key"]:
             net["warnings"].append("Piano lineare ignorato per questa famiglia Motorola: usa una mappa LCN/frequenza specifica per sito.")
+    census.attach(networks, census_files, census_contexts, options)
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
-    return {"schema_version": 2, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
+    return {"schema_version": 3, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
             "input_sha256": digest, "unpacked_bytes": expected_bytes, "networks": networks, "files": inventories,
             "summary": {"networks": len(networks), "messages": sum(f["messages"] for f in inventories),
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),

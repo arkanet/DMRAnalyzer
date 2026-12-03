@@ -14,18 +14,19 @@ function table(headers, rows) {
 }
 function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
 function sourceNodes() { return current.nodes.filter(n => n.received); }
-function identityLabel(net) { return (net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model; }
-function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); }
+function identityLabel(net) { return net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
+function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); if($('identifier-site').querySelector('option[value="'+value+'"]')){$('identifier-site').value=String(value);identifierPage=0;renderIdentifiers();} }
 function selectNetwork() {
   current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
   $('title').textContent = current.brand + ' · ' + identityLabel(current);
-  const metrics = [[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
+  const cs=current.census?.summary||{};
+  const metrics = current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
   $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
   $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
   $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option','Site '+n.site+' ['+n.tag+']',{value:String(n.site)})));
   const p = current.plan;
   $('plan').textContent = p ? 'Piano ' + (p.origin === 'user' ? 'manuale' : 'inferito da ' + p.anchor_count + ' ancore') + ': RX MHz = ' + (p.base_hz/1e6).toFixed(5) + ' + (LCN − ' + p.first_lcn + ') × ' + (p.step_hz/1e6).toFixed(5) + '. Le frequenze non ricevute restano [P].' : 'Nessun piano coerente determinato: nessuna frequenza viene inventata per i canali non mappati.';
-  renderTable(); renderMatrix(); renderTraffic(); chooseSite('all');
+  configureIdentifiers();renderTable(); renderMatrix(); renderTraffic(); chooseSite('all');
 }
 function renderTable() {
   const filter = $('filter').value;
@@ -38,6 +39,7 @@ function renderTable() {
 function details(value) {
   const box = $('detail'); box.replaceChildren();
   if (value === 'all') {
+    if(current.inventory_only){$('detail-title').textContent='Censimento senza topologia verificata';box.append(node('p','Gli identificativi sono consultabili qui sotto in vista ALL o per sito. Le associazioni dichiarate dall’utente non attestano un controllo ricevuto.'));return;}
     $('detail-title').textContent = 'Siti ricevuti';
     sourceNodes().forEach(n => { const p=node('p'); p.append(node('b','Site '+n.site+' · '+n.freq_mhz+' MHz '),badge(n.tag),node('br'),node('span','LCN '+channel(n)+' · CC '+(n.cc===null?'?':n.cc)+' · '+n.outgoing.length+' Neighbor distinti')); box.append(p); });
     box.append(node('p','I siti soltanto annunciati non hanno Neighbor in uscita acquisiti. Gli annunci non vengono resi reciproci per ipotesi.',{className:'dim'})); return;
@@ -53,6 +55,7 @@ function details(value) {
   if(n.received_frequencies.length>1) box.append(node('p','Frequenze ricevute: '+n.received_frequencies.map(f=>(f/1e6).toFixed(5)).join(', ')+' MHz'));
 }
 function renderMatrix() {
+  if(!current.nodes.length){$('matrix').replaceChildren(node('p','Nessuna matrice Neighbor verificata per questo gruppo.'));return;}
   const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
   $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
 }
@@ -69,6 +72,7 @@ function renderTraffic() {
   $('traffic').replaceChildren(table(['Site sorgente','LCN','LSN','TS','Ruolo','RX piano/mappa','Stato','Messaggi','Origine'],rows.map(t=>[t.site,t.channel,t.lsn||'—',t.timeslot||(t.timeslots||[]).join(', ')||'—',t.role||'traffic',t.freq_mhz,badge(t.tag),t.count,channelOrigin(t)])));
 }
 function drawGraph(value) {
+  if(!current.nodes.length){$('graph').replaceChildren(node('p','Nessuna topologia verificata. I dati disponibili sono nel censimento degli identificativi.'));return;}
   const svgNS='http://www.w3.org/2000/svg';
   function s(tag,props={}){const n=document.createElementNS(svgNS,tag);Object.entries(props).forEach(([k,v])=>n.setAttribute(k,v));return n;}
   let visible=current.nodes;
@@ -100,6 +104,58 @@ function drawGraph(value) {
   $('graph').replaceChildren(svg);
   if(visible.length<current.nodes.length)$('graph').append(node('p','Vista grafica limitata a 60 nodi. Tabelle ed export includono tutta la rete.',{className:'form-note'}));
 }
+let identifierPage=0;
+const identifierPageSize=50;
+const kindNames={radio:'Radio ID',talkgroup:'TG',destination:'Destinazione incerta'};
+const attributionNames={decoded_identity:'Identità ricevuta',received_frequency:'Frequenza controllo ricevuta',channel_frequency_correlation:'Correlazione con canale annunciato',user:'Associazione manuale',user_network_only:'Rete manuale, sito ignoto',unassigned:'Non attribuito'};
+function configureIdentifiers(){
+  const c=current.census||{all:[],by_site:{},warnings:[]};
+  const sites=new Set([...Object.keys(c.by_site),...current.nodes.map(n=>String(n.site))]);
+  $('identifier-site').replaceChildren(node('option','ALL · Tutti i siti',{value:'all'}),...Array.from(sites).sort((a,b)=>a==='unknown'?1:b==='unknown'?-1:Number(a)-Number(b)).map(s=>node('option',s==='unknown'?'Sito non attribuito':'Site '+s,{value:s})));
+  $('identifier-search').value='';$('identifier-kind').value='all';identifierPage=0;
+  $('identifier-detail').replaceChildren();
+  $('identifier-warnings').replaceChildren(...c.warnings.map(w=>node('p',w,{className:'form-note'})));
+}
+function identifierView(){
+  const c=current.census||{all:[],by_site:{}};
+  const site=$('identifier-site').value;
+  return site==='all'?c.all:(c.by_site[site]||[]);
+}
+function filteredIdentifiers(){
+  const query=$('identifier-search').value.trim().toLowerCase(),kind=$('identifier-kind').value;
+  const rows=identifierView().filter(r=>(kind==='all'||r.kind===kind||(kind==='all_call'&&r.classification.startsWith('all_call')))&&(!query||[r.id,r.hex,r.label].some(v=>String(v).toLowerCase().includes(query))));
+  const sort=$('identifier-sort').value;
+  return rows.sort((a,b)=>sort==='observations'?(b.observations-a.observations||a.id-b.id):sort==='last_seen'?String(b.last_seen||'').localeCompare(a.last_seen||''):(a.id-b.id||a.kind.localeCompare(b.kind)));
+}
+function identifierSites(r){return r.sites.map(s=>s===null?'?':s).join(', ')||'—';}
+function showIdentifier(r){
+  const box=$('identifier-detail');box.replaceChildren(node('h3',(kindNames[r.kind]||r.kind)+' '+r.id+' · '+r.hex));
+  box.append(node('p',(r.label||'Nessuna etichetta')+' · classificazione: '+r.classification_source),node('p','Attribuzione: '+r.attribution.map(s=>attributionNames[s]||s).join('; ')),node('p','Fonti: '+Object.entries(r.sources).map(([k,v])=>k+': '+count(v)).join('; ')));
+  r.evidence.forEach(e=>box.append(node('p',e.file+' · Site '+(e.site===null?'?':e.site)+' · riga '+e.line+' · '+(e.timestamp||'orario assente')+' · '+e.integrity,{className:'form-note'})));
+}
+function renderIdentifiers(){
+  const view=identifierView(),rows=filteredIdentifiers(),pages=Math.max(1,Math.ceil(rows.length/identifierPageSize));
+  identifierPage=Math.min(identifierPage,pages-1);
+  $('identifier-summary').textContent=count(view.filter(r=>r.kind==='radio').length)+' radio ID · '+count(view.filter(r=>r.kind==='talkgroup').length)+' TG (incluse '+count(view.filter(r=>r.classification.startsWith('all_call')).length)+' All Call) · '+count(view.filter(r=>r.kind==='destination').length)+' destinazioni incerte. Risultati del filtro: '+count(rows.length)+'.';
+  const visible=rows.slice(identifierPage*identifierPageSize,(identifierPage+1)*identifierPageSize);
+  if(!visible.length)$('identifier-table').replaceChildren(node('p','Nessun identificativo per questa selezione.'));
+  else {
+    const t=table(['Tipo','ID','Hex','Etichetta / All Call','Siti','Osservazioni','Eventi/file','Prima osservazione','Ultima osservazione','Corrispondenti'],visible.map(r=>[kindNames[r.kind]||r.kind,r.id,r.hex,r.label||'—',identifierSites(r),count(r.observations),count(r.event_records),r.first_seen||'—',r.last_seen||'—',r.peers.slice(0,8).map(p=>(p.kind==='radio'?'ID ':p.kind==='talkgroup'?'TG ':'? ')+p.id).join(', ')+(r.peers.length>8?' +'+(r.peers.length-8):'')]));
+    t.querySelectorAll('tbody tr').forEach((row,i)=>{row.tabIndex=0;row.className='identifier-row';row.onclick=()=>showIdentifier(visible[i]);row.onkeydown=e=>{if(e.key==='Enter')showIdentifier(visible[i]);};});
+    $('identifier-table').replaceChildren(t);
+  }
+  $('identifier-page').textContent='Pagina '+(identifierPage+1)+' / '+pages;
+  $('identifier-prev').disabled=identifierPage===0;$('identifier-next').disabled=identifierPage+1>=pages;
+}
+for(const id of ['identifier-site','identifier-kind','identifier-sort'])$(id).onchange=()=>{identifierPage=0;$('identifier-detail').replaceChildren();renderIdentifiers();};
+$('identifier-search').oninput=()=>{identifierPage=0;$('identifier-detail').replaceChildren();renderIdentifiers();};
+$('identifier-prev').onclick=()=>{identifierPage--;renderIdentifiers();};$('identifier-next').onclick=()=>{identifierPage++;renderIdentifiers();};
+$('identifier-csv').onclick=()=>{
+  const quote=v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,m=>"'"+m).replaceAll('"','""')+'"';
+  const headers=['Rete','Vista','Tipo','ID','Hex','Etichetta','Classificazione','Origine_classificazione','Siti','Osservazioni','Eventi_distinti_per_file','Prima','Ultima','Fonti','Attribuzione'];
+  const rows=filteredIdentifiers().map(r=>[current.key,$('identifier-site').value,r.kind,r.id,r.hex,r.label,r.classification,r.classification_source,identifierSites(r),r.observations,r.event_records,r.first_seen,r.last_seen,JSON.stringify(r.sources),r.attribution.join(', ')]);
+  download('DMRAnalyzer_Identificativi_vista.csv',['\ufeff'+[headers,...rows].map(row=>row.map(quote).join(';')).join('\r\n')+'\r\n'],'text/csv;charset=utf-8');
+};
 function download(name,parts,type){const blob=new Blob(parts,{type}),url=URL.createObjectURL(blob),link=node('a',undefined,{href:url,download:name});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 function reportHTML(){return '<!doctype html>\n'+document.documentElement.outerHTML;}
 const zipTable=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
@@ -120,7 +176,7 @@ $('save-html').onclick=()=>download('DMRAnalyzer_Report.html',[reportHTML()],'te
 $('save-zip').onclick=()=>{const entries={'DMRAnalyzer_Report.html':reportHTML()};Object.entries(FILES).forEach(([name,text])=>entries[name]=(name.endsWith('.csv')?'\ufeff':'')+text);download('DMRAnalyzer_Rapporto.zip',zip(entries),'application/zip');};
 $('network').replaceChildren(...D.networks.map(n=>node('option',identityLabel(n)+' · '+n.brand,{value:n.key})));
 $('network').onchange=selectNetwork;$('focus').onchange=()=>chooseSite($('focus').value);$('filter').onchange=renderTable;
-$('input-name').textContent=D.input_name+' · '+count(D.summary.messages)+' messaggi · '+D.networks.length+' reti';
+$('input-name').textContent=D.input_name+' · '+count(D.summary.messages)+' messaggi · '+count(D.files.reduce((a,f)=>a+(f.event_rows||0),0))+' righe eventi · '+D.networks.length+' reti/gruppi';
 $('full-report').textContent=FILES['Rete.txt'];$('hash').textContent='SHA256 input: '+D.input_sha256;$('version').textContent='DMRAnalyzer '+D.version;
 $('captures').replaceChildren(...D.files.map(f=>{const row=node('tr');[f.name,count(f.messages),count(f.failed),count(f.sync_loss),(f.first||'—')+' — '+(f.last||'—')].forEach(v=>cell(row,v));return row;}));
 const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);

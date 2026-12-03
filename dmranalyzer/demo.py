@@ -1,6 +1,7 @@
 """Small synthetic capture; no recordings or personal radio IDs."""
 
 import binascii
+import csv
 import io
 import zipfile
 
@@ -43,6 +44,17 @@ def make_demo():
                         frame = neighbor(site, destination, channel)
                         lines.append(f"20260101 1200{i:02d},PASSED,CC:{site} HYTERA NEIGHBOR LARGE NETWORK:9 SITE:{destination} MSG:" + frame.hex().upper())
             archive.writestr(f"20260101_120000_{frequency}_Hz_demo_decoded_messages.log", "\n".join(lines) + "\n")
+            # Event IDs are synthetic; duplicate rows model duration updates.
+            out = io.StringIO(newline="")
+            writer = csv.writer(out)
+            writer.writerow(('TIMESTAMP','EVENT','PROTOCOL','FROM','TO','CHANNEL_NUMBER','FREQUENCY','TIMESLOT','DETAILS','EVENT_ID'))
+            src = 1001 if site in (1,2) else 1003
+            tg = 40 if site == 1 else 164 if site == 2 else 16777215
+            for second in (0,1,2):
+                writer.writerow((f'2026:01:01:12:00:0{second}','Group Call','DMR',src,tg,'',f'{frequency/1e6:.5f}','TS:2','CHANNEL GRANT',f'demo-{site}'))
+            if site == 1:
+                writer.writerow(('2026:01:01:12:00:03','Group Call','DMR',src,9999,'',f'{frequency/1e6:.5f}','TS:2','CHANNEL GRANT','demo-custom'))
+            archive.writestr(f'20260101_120000_{frequency}_Hz_demo_call_events.log',out.getvalue())
     return result.getvalue()
 
 

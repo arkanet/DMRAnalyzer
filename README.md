@@ -17,6 +17,20 @@ Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
 
+## Identificativi per rete e sito
+
+La versione 0.3.0 aggiunge il censimento di radio ID, TG e All Call: vista **ALL**
+con identificativi unici per rete oppure filtro per **singolo sito**, ricerca,
+ordinamento, paginazione ed evidenze. Le All Call personalizzate sono configurabili
+per rete. I CSV dedicati e il CSV della vista sono inclusi negli export.
+
+Anche i soli `call_events` possono produrre un censimento: i dati senza rete/sito
+verificabili restano Non attribuiti, oppure possono essere associati manualmente.
+Questo non crea una topologia verificata. I `decoded_messages` restano necessari
+per verificare controlli, Neighbor e canalizzazione.
+
+Guida e opzioni: [Radio ID, talkgroup e All Call](docs/IDENTIFICATIVI.md).
+
 ## Avvio rapido
 
 Serve **Python 3.10 o successivo**. Scarica lo ZIP dalla pagina
@@ -43,8 +57,8 @@ l'analisi; gli ultimi otto rapporti rimangono disponibili finché il server è a
 ## Caricamento e risultati
 
 1. Seleziona un archivio ZIP con i `decoded_messages.log`, oppure un singolo log.
-   I `call_events.log` possono stare nello ZIP, ma non sostituiscono i messaggi
-   decodificati per verificare rete e canali.
+   I `call_events.log` alimentano anche il censimento ID/TG; non sostituiscono i
+   messaggi decodificati per verificare rete e canali.
 2. Scegli **Automatico**; le opzioni avanzate permettono di forzare il profilo
    standard o quello sperimentale Hytera e di inserire un piano manuale.
 3. Premi **Analizza cattura**. Puoi provare l'esempio sintetico incluso prima di
@@ -160,7 +174,7 @@ radio, SMS, coordinate o ID DMR personali. I log restano esclusi da Git.
 
 La prova browser opzionale richiede Playwright e Chrome soltanto in ambiente di
 sviluppo: `python scripts/browser_smoke.py --browser /percorso/chrome`. Verifica
-anche i sette download, il CRC dello ZIP, l'HTML offline e l'assenza di overflow
+anche i download completi e il CSV della vista, il CRC dello ZIP, l'HTML offline e l'assenza di overflow
 orizzontale a 390 px. Non sono dipendenze necessarie per usare DMRAnalyzer.
 
 ## Riferimenti

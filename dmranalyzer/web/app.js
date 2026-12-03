@@ -18,6 +18,10 @@ function options() {
   if ($('cap-group').value.trim()) out.capacity_plus_group = $('cap-group').value.trim().toUpperCase();
   const rows = $('channel-map').value.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
   out.channel_map = rows.map(line => { const [network, site, channel, frequency_mhz] = line.split(';').map(s=>s.trim()); return {network:network.toUpperCase(),site,channel,frequency_mhz}; });
+  const lines=id=>$(id).value.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('#')).map(s=>s.split(';').map(v=>v.trim()));
+  out.all_calls=lines('all-calls').map(([network,id,...label])=>({network:network.toUpperCase(),id,label:label.join(';')}));
+  out.source_bindings=lines('source-bindings').map(([pattern,network,site])=>({pattern,network:(network||'').toUpperCase(),site}));
+  if($('event-network').value.trim())out.event_network=$('event-network').value.trim().toUpperCase();
   if ($('manual').checked) {
     out.plan = {first_lcn: $('first-lcn').value, base_mhz: $('base').value, step_khz: $('step').value};
     if ($('plan-network').value.trim()) out.plan_network = $('plan-network').value.trim().toUpperCase();
@@ -42,7 +46,7 @@ $('upload-form').addEventListener('submit', event => {
   request.open('POST', '/api/analyze');
   request.setRequestHeader('Content-Type', 'application/octet-stream');
   request.setRequestHeader('X-Upload-Name', encodeURIComponent(chosen.name));
-  request.setRequestHeader('X-Analysis-Options', JSON.stringify(options()));
+  request.setRequestHeader('X-Analysis-Options', JSON.stringify(options()).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
   request.upload.onprogress = event => { if (event.lengthComputable) $('progress').value = event.loaded / event.total * 100; };
   request.upload.onload = () => { $('progress').removeAttribute('value'); $('status').textContent = 'Analisi dei messaggi e controllo CRC in corso…'; };
   const done = () => { $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = false; $('progress').hidden = true; $('status').textContent = ''; };

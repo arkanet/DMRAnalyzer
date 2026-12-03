@@ -42,6 +42,8 @@ def main():
                 page.screenshot(path=str(out / "upload-desktop.png"), full_page=True)
                 page.locator("#demo").click()
                 page.wait_for_function("document.getElementById('file-name').textContent.includes('demo.zip')")
+                page.locator('summary').click()
+                page.locator('#all-calls').fill('LARGE:9;9999;Generale demo')
                 page.locator("#analyze").click()
                 page.wait_for_url("**/reports/*.html", timeout=30000)
                 assert page.locator("#sites tr").count() == 4
@@ -53,9 +55,26 @@ def main():
                 assert page.locator("#detail-title").inner_text() == "Site 4"
                 page.locator("#filter").select_option("all")
                 page.locator("#focus").select_option("all")
+                page.locator('#identifier-kind').select_option('radio')
+                page.locator('#identifier-search').fill('1001')
+                assert page.locator('#identifier-table tbody tr').count()==1
+                assert '1, 2' in page.locator('#identifier-table').inner_text()
+                page.locator('#identifier-site').select_option('1')
+                assert page.locator('#identifier-table tbody tr').count()==1
+                page.locator('#identifier-search').fill('')
+                page.locator('#identifier-kind').select_option('all_call')
+                assert page.locator('#identifier-table tbody tr').count()==1
+                assert '9999' in page.locator('#identifier-table').inner_text()
+                page.locator('#identifier-site').select_option('all')
+                assert page.locator('#identifier-table tbody tr').count()==2
+                page.locator('#identifier-table tbody tr').first.click()
+                assert 'call_events' in page.locator('#identifier-detail').inner_text()
+                page.locator('#identifier-kind').select_option('all')
                 page.screenshot(path=str(out / "report-desktop.png"), full_page=True)
                 downloads = [("[data-download='Rete.txt']","Rete.txt"),("[data-download='Siti.csv']","Siti.csv"),
-                             ("[data-download='Neighbor.csv']","Neighbor.csv"),("[data-download='Canali.csv']","Canali.csv"),("[data-download='Evidenze.json']","Evidenze.json"),
+                             ("[data-download='Neighbor.csv']","Neighbor.csv"),("[data-download='Canali.csv']","Canali.csv"),
+                             ("[data-download='Radio_ID.csv']","Radio_ID.csv"),("[data-download='Talkgroup.csv']","Talkgroup.csv"),
+                             ("[data-download='Destinazioni.csv']","Destinazioni.csv"),("[data-download='Evidenze.json']","Evidenze.json"),
                              ("#save-html","Report.html"),("#save-zip","Rapporto.zip")]
                 for selector, name in downloads:
                     with page.expect_download() as downloaded:
@@ -64,7 +83,7 @@ def main():
                 assert json.loads((out / "Evidenze.json").read_text())["summary"]["sites"] == 4
                 with zipfile.ZipFile(out / "Rapporto.zip") as z:
                     assert z.testzip() is None
-                    assert len(z.namelist()) == 6
+                    assert len(z.namelist()) == 9
                     assert json.loads(z.read("Evidenze.json"))["summary"]["edges"] == 9
                 page.goto((out / "Report.html").resolve().as_uri())
                 page.wait_for_selector("#sites tr")
@@ -109,9 +128,31 @@ def main():
                     assert 'Canali.csv' in archive.namelist()
                     result = json.loads(archive.read('Evidenze.json'))
                     assert {n['protocol'] for n in result['networks']} == {'CAPACITY_MAX','CAPACITY_PLUS','CONNECT_PLUS'}
+                page.goto(address)
+                text='TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n'+''.join(f'2026:01:01:12:00:00,Group Call,DMR,{2000+i},{40+i%3},event{i}\n' for i in range(120))
+                page.locator('#capture-file').set_input_files({'name':'only_events.log','mimeType':'text/plain','buffer':text.encode()})
+                page.locator('summary').click()
+                page.locator('#source-bindings').fill('only_events.log;HUGE:1;6')
+                # Non-Latin labels must survive the HTTP options header too.
+                page.locator('#all-calls').fill('HUGE:1;40;Generale 日本')
+                page.locator('#analyze').click()
+                page.wait_for_url('**/reports/*.html',timeout=30000)
+                assert 'dichiarata' in page.locator('#title').inner_text()
+                assert page.locator('#sites tr').count()==0
+                assert page.locator('#identifier-table tbody tr').count()==50
+                page.locator('#identifier-next').click()
+                assert '2 /' in page.locator('#identifier-page').inner_text()
+                page.locator('#identifier-site').select_option('6')
+                page.locator('#identifier-kind').select_option('all_call')
+                assert page.locator('#identifier-table tbody tr').count()==1
+                assert '日本' in page.locator('#identifier-table').inner_text()
+                with page.expect_download() as downloaded:page.locator('#identifier-csv').click()
+                downloaded.value.save_as(out/'Identificativi_vista.csv')
+                assert len((out/'Identificativi_vista.csv').read_text(encoding='utf-8-sig').splitlines())==2
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'inventory mobile overflow'
                 assert not errors, errors
                 browser.close()
-            print("Browser check passed: upload, filters, site details, seven downloads, ZIP CRC, offline HTML and mobile layout.")
+            print("Browser check passed: upload, topology and identifier filters, ALL/site, custom All Call, Unicode, pagination, downloads, ZIP CRC, offline HTML and mobile layout.")
         finally:
             server.terminate()
             server.wait(timeout=10)
