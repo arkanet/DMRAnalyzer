@@ -80,6 +80,9 @@ def main():
                 # fields through the actual upload UI, not just Python exports.
                 page.locator("#demo-mototrbo").click()
                 page.wait_for_function("document.getElementById('file-name').textContent.includes('mototrbo_demo.zip')")
+                page.locator('summary').click()
+                page.locator('#cap-group').fill('DEMO')
+                page.locator('#channel-map').fill('CAPACITY_PLUS:DEMO;2;4;462.25000')
                 page.locator("#analyze").click()
                 page.wait_for_url("**/reports/*.html", timeout=30000)
                 assert page.locator("#network option").count() == 3
@@ -95,7 +98,8 @@ def main():
                 assert 'Gruppo' in page.locator('#title').inner_text()
                 assert 'rest' in page.locator('#traffic').inner_text()
                 page.locator('#focus').select_option('1')
-                assert 'Rest LSN' in page.locator('#detail').inner_text()
+                assert 'REST LSN' in page.locator('#detail').inner_text().upper()
+                assert '462.25000' in page.locator('#detail').inner_text()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'Motorola mobile overflow'
                 with page.expect_download() as downloaded:
                     page.locator('#save-zip').click()
