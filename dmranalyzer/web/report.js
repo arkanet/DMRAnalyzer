@@ -56,10 +56,17 @@ function renderMatrix() {
   const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
   $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
 }
+function channelOrigin(t) {
+  const status=t.status||'';
+  if(status.startsWith('capacity_max_open'))return 'Capacity Max Open';
+  if(status.startsWith('capacity_max_advantage'))return 'Capacity Max Advantage';
+  if(status.startsWith('standard_grant'))return 'Grant ETSI';
+  return current.protocol==='CONNECT_PLUS'?'Connect Plus Voice User':'Capacity Plus';
+}
 function renderTraffic() {
   const rows=current.channels||current.traffic;
   if (!rows.length) { $('traffic').replaceChildren(node('p','Nessun canale annunciato interpretabile nella cattura.')); return; }
-  $('traffic').replaceChildren(table(['Site sorgente','LCN','LSN','TS','Ruolo','RX piano/mappa','Stato','Messaggi','Origine'],rows.map(t=>[t.site,t.channel,t.lsn||'—',t.timeslot||(t.timeslots||[]).join(', ')||'—',t.role||'traffic',t.freq_mhz,badge(t.tag),t.count,t.status])));
+  $('traffic').replaceChildren(table(['Site sorgente','LCN','LSN','TS','Ruolo','RX piano/mappa','Stato','Messaggi','Origine'],rows.map(t=>[t.site,t.channel,t.lsn||'—',t.timeslot||(t.timeslots||[]).join(', ')||'—',t.role||'traffic',t.freq_mhz,badge(t.tag),t.count,channelOrigin(t)])));
 }
 function drawGraph(value) {
   const svgNS='http://www.w3.org/2000/svg';
