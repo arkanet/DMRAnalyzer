@@ -2,3 +2,4 @@
 @media(max-width:850px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}main{padding:22px 16px 44px}.panel{padding:18px}.form-grid{grid-template-columns:1fr}}@media print{body{background:white;color:black}.panel,.metric{background:white;border-color:#aaa}.controls,.topbar a,.network-select{display:none}.grid{display:block}.dim,small{color:#444}.scroll{overflow:visible}table{font-size:10px}pre{font-size:10px}}
 
 textarea{box-sizing:border-box;width:100%;max-width:100%;background:#101820;color:#e9f1f5;border:1px solid #405463;border-radius:8px;padding:10px;font:inherit;resize:vertical}
+h1,h2,.notice,.metric{overflow-wrap:anywhere}.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}select{max-width:100%;min-width:0}.controls{min-width:0}@media(max-width:850px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

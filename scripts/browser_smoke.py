@@ -100,7 +100,7 @@ def main():
                 page.locator('#focus').select_option('1')
                 assert 'REST LSN' in page.locator('#detail').inner_text().upper()
                 assert '462.25000' in page.locator('#detail').inner_text()
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'Motorola mobile overflow'
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), page.evaluate("""Array.from(document.querySelectorAll('main *')).filter(e=>e.getClientRects().length&&!e.closest('.scroll,#graph')&&e.getBoundingClientRect().right>innerWidth).slice(0,12).map(e=>({tag:e.tagName,id:e.id,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.textContent.slice(0,100)}))""")
                 with page.expect_download() as downloaded:
                     page.locator('#save-zip').click()
                 downloaded.value.save_as(out / 'MOTOTRBO.zip')
