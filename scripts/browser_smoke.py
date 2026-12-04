@@ -96,6 +96,9 @@ def main():
                              ("[data-download='Destinazioni.csv']","Destinazioni.csv"),("[data-download='Evidenze.json']","Evidenze.json"),
                              ("#save-html","Report.html"),("#save-zip","Rapporto.zip")]
                 for selector, name in downloads:
+                    # Exercise separate user actions, not an instantaneous burst
+                    # of >10 Blob downloads throttled by Chromium's renderer.
+                    page.wait_for_timeout(250)
                     print('Download check: '+name, flush=True)
                     try:
                         with page.expect_download() as downloaded:
