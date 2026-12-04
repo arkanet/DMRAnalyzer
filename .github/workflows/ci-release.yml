@@ -22,6 +22,17 @@ jobs:
         run: |
           node --check dmranalyzer/web/app.js
           node --check dmranalyzer/web/report.js
+          node --check dmranalyzer/web/codeplug.js
+          node --test tests/codeplug.test.cjs
+      - name: RadioFoundry reference
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: RadioFoundry/RadioFoundry
+          ref: 72242ab0cea6bb463863e0fa5aa0bb4f8187b548
+          path: .compat/radiofoundry
+          sparse-checkout: site/static/js
+      - name: RadioFoundry interoperability
+        run: node scripts/radiofoundry_check.mjs .compat/radiofoundry
       - name: Browser integration
         run: |
           python -m pip install 'playwright>=1.48,<2'

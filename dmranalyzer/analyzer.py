@@ -181,6 +181,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             identities = collections.Counter()
             brands = collections.defaultdict(collections.Counter)
             cc_counts = collections.defaultdict(collections.Counter)
+            access_counts = collections.defaultdict(collections.Counter)
+            aloha_fids = collections.defaultdict(collections.Counter)
             nb_local, grants_local = {}, {}
             capmax_modes = collections.Counter()
             motorola = FileCollector(name, inv["frequency_hz"], options.get("capacity_plus_group"))
@@ -258,6 +260,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     elif opcode == 25 and fid in (0, 8, 16, 104) and valid and not pf and "ALOHA" in line:
                         ident = identity(int.from_bytes(frame[5:7], "big"))
                         identities[ident] += 1
+                        access_counts[ident][(int.from_bytes(frame[5:7], "big") & 3, bits(frame,35,1))] += 1
+                        aloha_fids[ident][fid] += 1
                         brands[ident]["Hytera Tier III Trunking" if fid in (8, 104) else
                                       "Capacity Max Tier III Trunking" if fid == 16 else "Tier III Trunking"] += 1
                         cc = re.search(r"CC:(\d+)", line)
@@ -311,7 +315,9 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 brand = "Capacity Max Tier III Trunking"
             obs = {"identity": ident, "frequency_hz": inv["frequency_hz"], "brand": brand,
                    "cc": cc_counts[ident].most_common(1)[0][0] if cc_counts[ident] else None,
-                   "aloha_crc_valid": count, "file": name, "modes": sorted(capmax_modes)}
+                   "aloha_crc_valid": count, "file": name, "modes": sorted(capmax_modes),
+                   "access": [{"par": p, "registration_required": bool(r), "count": c} for (p,r),c in sorted(access_counts[ident].items())],
+                   "aloha_fids": dict(aloha_fids[ident])}
             observed.append(obs)
             census_contexts[name] = (f"{ident[0]}:{ident[1]}", ident[2])
             for entry in nb_local.values():
@@ -387,6 +393,11 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                           "aloha_crc_valid": sum(o["aloha_crc_valid"] for o in local), "brand": local[0]["brand"] if local else obs[0]["brand"],
                           "announced_by": sorted({n["src"][2] for n in nb if n["dst"][2] == site}), "outgoing": sorted({n["dst"][2] for n in nb if n["src"][2] == site}),
                           "received": bool(local)})
+            nodes[-1]["access"] = [a for o in local for a in o["access"]]
+            fids = collections.Counter()
+            for o in local:
+                fids.update(o["aloha_fids"])
+            nodes[-1]["aloha_fids"] = dict(fids)
         index = {n["site"]: n for n in nodes}
         edges = []
         for source, target in sorted({(n["src"][2], n["dst"][2]) for n in nb}):

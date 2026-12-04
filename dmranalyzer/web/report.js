@@ -184,3 +184,46 @@ $('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Nei
 $('integrity').append(node('p',count((D.motorola_unverified||[]).reduce((a,e)=>a+e.count,0))+' messaggi Motorola senza MSG grezzo: conservati come diagnostica, senza trasformarli in Neighbor o canali verificati. Le identità SLC usano un CRC8 distinto dal CRC16 CSBK.'));
 if(location.protocol==='file:')$('new-analysis').hidden=true;
 selectNetwork();
+
+const CP=JSON.parse(FILES['Network_Profile.json']);
+function configureCodeplug(){
+  $('codeplug-networks').replaceChildren(...CP.networks.map((p,i)=>{
+    const box=node('fieldset',undefined,{className:'cp-network'}),legend=node('legend');
+    const select=node('input',undefined,{type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
+    const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
+    if(!p.verified_topology)box.append(node('p','Profilo consultabile in JSON; questa rete non è un Tier III verificato esportabile nel target RadioFoundry.',{className:'form-note'}));
+    const choices=node('div',undefined,{className:'controls'});
+    p.sites.forEach(s=>{
+      const check=node('input',undefined,{type:'checkbox',className:'cp-site',checked:s.received});check.dataset.site=s.site;
+      const row=node('label',undefined,{className:'check'});row.append(check,node('span','Site '+s.site+' · LCN '+(s.channel??'?')+(s.channel_status==='candidate'?'*':'')+' · '+s.freq_mhz+' MHz ['+s.tag+']'));choices.append(row);
+    });box.append(choices);
+    const controls=node('div',undefined,{className:'controls'});
+    const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
+    const cc=node('input',undefined,{id:'cp-cc-'+i,type:'number',min:0,max:15,placeholder:'CC rilevato'});
+    const cl=node('label','Categoria: ');cl.append(category);const ccl=node('label','CC esplicito: ');ccl.append(cc);controls.append(cl,ccl);box.append(controls);return box;
+  }));
+}
+function codeplugSelection(){
+  return Array.from(document.querySelectorAll('.cp-net:checked')).map(check=>{
+    const i=Number(check.dataset.index),box=check.closest('fieldset'),cc=$('cp-cc-'+i).value;
+    return {key:CP.networks[i].key,sites:Array.from(box.querySelectorAll('.cp-site:checked')).map(c=>Number(c.dataset.site)),category:$('cp-category-'+i).value,...(cc!==''?{colorCode:Number(cc)}:{})};
+  });
+}
+function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,monitor:$('cp-monitor').checked};}
+function checkCodeplug(){
+  const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
+  $('cp-status').replaceChildren(node('h3',result.ready?'Codeplug RX pronto per l’importazione':'Codeplug da completare'),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
+  return result;
+}
+function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
+$('cp-preview').onclick=checkCodeplug;
+$('cp-profile').onclick=()=>download('DMRAnalyzer_Profili_selezionati.json',[JSON.stringify(selectedProfiles(),null,2)],'application/json');
+$('cp-yaml').onclick=()=>{const r=checkCodeplug();if(r.ready)download('DMRAnalyzer_RadioFoundry_RX.yaml',[r.yaml],'text/yaml;charset=utf-8');};
+$('cp-bundle').onclick=()=>{
+  const result=checkCodeplug();
+  const entries={'Network_Profile.json':JSON.stringify(selectedProfiles(),null,2),'Verifica.json':JSON.stringify({target:'RadioFoundry',...result,document:undefined,yaml:undefined},null,2),
+    'LEGGIMI.txt':'Importa RadioFoundry_RX.yaml tramite Open File nel Codeplug Editor. E un profilo SOLO ASCOLTO.\nL’importazione sostituisce le tabelle dell’editor: conserva prima una copia del codeplug aperto.\nK/PSN, frequenze TX, Radio ID proprio e RoIP non sono ricavati dai log. I Key ID voce restano diagnostica.\nLe mappe provvisorie richiedono verifica; un’importazione corretta non certifica compatibilita via radio.\n'};
+  if(result.ready)entries['RadioFoundry_RX.yaml']=result.yaml;
+  download('DMRAnalyzer_Codeplug.zip',zip(entries),'application/zip');
+};
+configureCodeplug();

@@ -4,3 +4,4 @@
 textarea{box-sizing:border-box;width:100%;max-width:100%;background:#101820;color:#e9f1f5;border:1px solid #405463;border-radius:8px;padding:10px;font:inherit;resize:vertical}
 h1,h2,.notice,.metric{overflow-wrap:anywhere}.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}select{max-width:100%;min-width:0}.controls{min-width:0}@media(max-width:850px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .identifier-row{cursor:pointer}.identifier-row:hover{background:#263b48}#identifier-search{min-width:0;max-width:100%}#identifier-detail{overflow-wrap:anywhere}
+.cp-network{min-width:0;border:1px solid var(--line);border-radius:8px;margin:12px 0;padding:14px}.cp-network legend{max-width:100%;overflow-wrap:anywhere}.cp-network input[type=number]{max-width:150px}.cp-network .check{margin:8px 0}

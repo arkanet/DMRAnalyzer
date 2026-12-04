@@ -8,6 +8,12 @@
 <div class="grid"><section class="panel"><h2>Annunci Neighbor osservati</h2><div class="controls"><label for="focus">Sito:</label><select id="focus"></select></div><p class="dim">Clicca un nodo per vedere gli annunci in uscita e in entrata.</p><div id="graph"></div></section><section class="panel"><h2 id="detail-title">Controlli ricevuti</h2><div id="detail"></div></section></div>
 <section class="panel"><h2>Siti e frequenze di cattura</h2><p class="dim" id="plan"></p><div class="controls"><label for="filter">Mostra:</label><select id="filter"><option value="all">Tutti i siti</option><option value="R">Ricevuti [R]</option><option value="P">Previsti [P]</option><option value="U">Non determinati [U]</option></select></div><div class="scroll"><table><thead><tr><th>Site</th><th>LCN controllo / LCN*</th><th>RX MHz</th><th>Stato</th><th>CC</th><th>Annunciato da</th></tr></thead><tbody id="sites"></tbody></table></div></section>
 <section class="panel"><h2>Matrice degli annunci</h2><p class="dim">Riga = sorgente ricevuta. Colonna = Neighbor. Il numero indica i messaggi con CRC ricalcolato valido. “—” significa non osservato nella cattura.</p><div class="scroll" id="matrix"></div></section>
+<section class="panel" id="codeplug-panel"><h2>Codeplug per reti selezionate · RadioFoundry</h2>
+<p class="dim">Un sistema logico per rete, con i siti selezionati, TG e contatti separati. Esportazione di test in solo ascolto. Il profilo JSON conserva anche dati mancanti e provenienza per altri adattatori.</p>
+<div id="codeplug-networks"></div>
+<div class="controls"><label class="check"><input type="checkbox" id="cp-provisional">Includi LCN candidati e frequenze previste, da verificare</label><label class="check"><input type="checkbox" id="cp-contacts">Includi anche i contatti radio privati rilevati</label><label class="check"><input type="checkbox" id="cp-monitor" checked>Segui tutti i TG della rete</label></div>
+<p class="form-note">RadioFoundry: massimo 8 sistemi, 4 controlli e 8 canali per sistema; 32 TG per lista. Nessun troncamento automatico. I campi K/PSN, Radio ID proprio e RoIP richiedono dati dell’operatore. Un Key ID voce non è una chiave di registrazione.</p>
+<div class="controls"><button id="cp-preview">Verifica selezione</button><button id="cp-profile">Profili selezionati JSON</button><button id="cp-yaml" class="primary">Codeplug RadioFoundry YAML</button><button id="cp-bundle">Pacchetto codeplug ZIP</button></div><div id="cp-status" aria-live="polite"></div></section>
 <section class="panel" id="census-panel"><h2>Radio ID, talkgroup e All Call</h2>
 <p class="dim">ALL mostra un identificativo per rete, con i siti in cui compare. Le osservazioni contano righe o messaggi, non chiamate. Le destinazioni di tipo incerto restano separate dai TG.</p>
 <div class="controls"><label for="identifier-site">Vista:</label><select id="identifier-site"><option value="all">ALL · Tutti i siti</option></select><label for="identifier-kind">Tipo:</label><select id="identifier-kind"><option value="all">Tutti</option><option value="radio">Radio ID</option><option value="talkgroup">Talkgroup e All Call</option><option value="all_call">Solo All Call</option><option value="destination">Destinazioni da classificare</option></select><label for="identifier-search">Cerca:</label><input id="identifier-search" type="search" placeholder="ID, esadecimale o etichetta"></div>
@@ -19,5 +25,6 @@
 <section class="panel"><details><summary>Struttura completa con rientri e limiti dell’analisi</summary><pre id="full-report"></pre></details></section>
 <footer class="foot"><div id="version"></div><div id="hash"></div>Pagina autonoma: funziona offline e non usa servizi esterni.</footer>
 </main><script>const REPORT = /*REPORT_DATA*/null;
+/*CODEPLUG_JS*/
 /*REPORT_JS*/
 </script></body></html>

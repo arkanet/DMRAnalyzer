@@ -70,6 +70,25 @@ def main():
                 page.locator('#identifier-table tbody tr').first.click()
                 assert 'call_events' in page.locator('#identifier-detail').inner_text()
                 page.locator('#identifier-kind').select_option('all')
+                page.locator('#cp-preview').click()
+                assert 'candidato' in page.locator('#cp-status').inner_text()
+                page.locator('#cp-provisional').check()
+                page.locator('#cp-contacts').check()
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                page.locator('.cp-site[data-site="2"]').uncheck()
+                values=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.contacts.map(c=>c.dmr.number)')
+                assert 164 not in values
+                page.locator('.cp-site[data-site="2"]').check()
+                with page.expect_download() as downloaded:page.locator('#cp-yaml').click()
+                downloaded.value.save_as(out/'RadioFoundry_RX.yaml')
+                assert 'transmit: false' in (out/'RadioFoundry_RX.yaml').read_text()
+                with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
+                downloaded.value.save_as(out/'Codeplug.zip')
+                with zipfile.ZipFile(out/'Codeplug.zip') as archive:
+                    assert archive.testzip() is None
+                    assert 'RadioFoundry_RX.yaml' in archive.namelist()
+                    assert len(json.loads(archive.read('Network_Profile.json'))['networks'])==1
                 page.screenshot(path=str(out / "report-desktop.png"), full_page=True)
                 downloads = [("[data-download='Rete.txt']","Rete.txt"),("[data-download='Siti.csv']","Siti.csv"),
                              ("[data-download='Neighbor.csv']","Neighbor.csv"),("[data-download='Canali.csv']","Canali.csv"),
@@ -83,12 +102,15 @@ def main():
                 assert json.loads((out / "Evidenze.json").read_text())["summary"]["sites"] == 4
                 with zipfile.ZipFile(out / "Rapporto.zip") as z:
                     assert z.testzip() is None
-                    assert len(z.namelist()) == 9
+                    assert len(z.namelist()) == 10
                     assert json.loads(z.read("Evidenze.json"))["summary"]["edges"] == 9
                 page.goto((out / "Report.html").resolve().as_uri())
                 page.wait_for_selector("#sites tr")
                 assert page.locator("#sites tr").count() == 4
                 assert page.locator("#new-analysis").is_hidden()
+                page.locator('#cp-provisional').check()
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
                 page.set_viewport_size({"width":390,"height":844})
                 page.screenshot(path=str(out / "report-mobile.png"), full_page=True)
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "report mobile overflow"

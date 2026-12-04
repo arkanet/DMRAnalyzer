@@ -1,0 +1,121 @@
+/* Independent RadioFoundry YAML adapter. Profiles stay vendor neutral. */
+'use strict';
+globalThis.DMRCodeplug=(()=>{
+  const LIMITS={systems:8,controls:4,systemChannels:8,sites:8,contacts:1024,groupLists:76,groupMembers:32,channels:1024,zones:68,zoneChannels:80};
+  const MODELS=['TINY','SMALL','LARGE','HUGE'];
+  const hz=text=>{const n=Number(text)*1e6;return Number.isFinite(n)&&n>0?Math.round(n):null;};
+  const freq=n=>(n/1e6).toFixed(5)+' MHz';
+  const name=s=>String(s).replace(/[\r\n\t]/g,' ').slice(0,16);
+  function yaml(value,indent=0){
+    const pad=' '.repeat(indent);
+    const scalar=v=>v===null?'null':typeof v==='string'?JSON.stringify(v):String(v);
+    if(Array.isArray(value))return value.length?value.map(v=>{
+      if(v&&typeof v==='object')return pad+'- '+yaml(v,indent+2).slice(indent+2);
+      return pad+'- '+scalar(v);
+    }).join('\n'):pad+'[]';
+    return Object.entries(value).map(([k,v])=>{
+      if(Array.isArray(v)&&!v.length)return pad+k+': []';
+      if(v&&typeof v==='object'&&!Object.keys(v).length)return pad+k+': {}';
+      return pad+k+':'+(v&&typeof v==='object'?'\n'+yaml(v,indent+2):' '+scalar(v));
+    }).join('\n');
+  }
+  function assemble(profile,selections,options={}){
+    const errors=[],warnings=[],audit=[];
+    const doc={version:'0.15.1',settings:{},radioIDs:[],contacts:[],groupLists:[],channels:[],zones:[],radioFoundry:{systems:[]}};
+    const selected=new Set();
+    if(!Array.isArray(selections)||!selections.length)errors.push('Seleziona almeno una rete.');
+    if(selections.length>LIMITS.systems)errors.push('RadioFoundry esegue al massimo 8 sistemi Tier III.');
+    for(const choice of selections){
+      const p=profile.networks.find(p=>p.key===choice.key);
+      if(!p||selected.has(choice.key)){errors.push('Rete assente o duplicata: '+choice.key);continue;}
+      selected.add(p.key);
+      const localErrors=[],localWarnings=[],omitted=[];
+      if(!p.verified_topology||!MODELS.includes(p.model)){errors.push(p.key+': manca una rete Tier III verificata esportabile.');continue;}
+      if(!Number.isInteger(p.network_id)||p.network_id<0||p.network_id>[511,127,15,3][MODELS.indexOf(p.model)])localErrors.push('Network ID fuori dal range del modello.');
+      const wanted=new Set(choice.sites||p.sites.filter(s=>s.received).map(s=>s.site));
+      const sites=p.sites.filter(s=>wanted.has(s.site));
+      if(!sites.length||sites.length!==wanted.size)localErrors.push('Selezione dei siti vuota o non valida.');
+      if(sites.length>LIMITS.sites)localErrors.push('La whitelist RadioFoundry ammette al massimo 8 siti.');
+      let allowed=new Set(['a','b']);
+      for(const s of sites){
+        const pars=s.access||[];
+        let siteAllowed=new Set(['a','b']);
+        pars.forEach(a=>{siteAllowed=new Set([...siteAllowed].filter(c=>a.par&(c==='a'?1:2)));});
+        if(pars.length)allowed=new Set([...allowed].filter(c=>siteAllowed.has(c)));
+      }
+      const category=choice.category&&choice.category!=='auto'?choice.category:([...allowed][0]||'a');
+      if(!allowed.has(category))localErrors.push('Categoria A/B incompatibile con i PAR dei siti selezionati.');
+      if(!sites.some(s=>(s.access||[]).length))localWarnings.push('PAR assente: categoria '+category.toUpperCase()+' scelta per il profilo RX, da verificare.');
+      const overrides=choice.colorCode;
+      const ccOf=s=>Number.isInteger(overrides)&&overrides>=0&&overrides<=15?overrides:s.cc;
+      const table=new Map();
+      function add(channel,rx,cc,control,origin){
+        if(!Number.isInteger(channel)||channel<1||channel>4094||!Number.isInteger(rx)||rx<=0){localErrors.push('LCN o frequenza non determinati: '+origin);return;}
+        if(rx%10!==0){localErrors.push('Frequenza fuori dalla griglia RadioFoundry di 10 Hz: '+origin);return;}
+        if(!Number.isInteger(cc)||cc<0||cc>15){localErrors.push('Color Code non determinato: '+origin+'. Imposta un CC esplicito.');return;}
+        const old=table.get(channel);
+        if(old&&(old.rx!==rx||old.cc!==cc)){localErrors.push('LCN '+channel+' riutilizzato con frequenza/CC diversi: seleziona un sottoinsieme coerente di siti.');return;}
+        table.set(channel,{channel,rx,cc,control:control||old?.control||false,origins:[...(old?.origins||[]),origin]});
+      }
+      for(const s of sites){
+        const provisional=s.tag!=='R'||s.channel_status==='candidate';
+        if(provisional&&!options.allowProvisional){localErrors.push('Site '+s.site+': frequenza o LCN candidato. Verifica e abilita i dati provvisori per includerlo.');continue;}
+        if(provisional)localWarnings.push('Site '+s.site+': mappa provvisoria accettata esplicitamente.');
+        if(!(Number(s.aloha_fids?.['0'])>=3))localWarnings.push('Site '+s.site+': ALOHA FID0 non confermato; RadioFoundry potrebbe non riconoscere il controllo vendor.');
+        add(s.channel,s.freq_hz,ccOf(s),true,'controllo Site '+s.site);
+      }
+      for(const t of p.traffic_channels){
+        if(!wanted.has(t.site))continue;
+        if(!options.allowProvisional){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza prevista/non correlata'});continue;}
+        const s=sites.find(s=>s.site===t.site),rx=hz(t.freq_mhz);
+        if(!rx){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza non determinata'});continue;}
+        add(t.channel,rx,ccOf(s),false,'traffico Site '+t.site);
+      }
+      const entries=[...table.values()].sort((a,b)=>Number(b.control)-Number(a.control)||a.channel-b.channel);
+      if(!entries.some(e=>e.control))localErrors.push('Nessun controllo valido.');
+      if(entries.filter(e=>e.control).length>LIMITS.controls)localErrors.push('Massimo 4 controlli per sistema RadioFoundry. Seleziona meno siti.');
+      if(entries.length>LIMITS.systemChannels)localErrors.push('Massimo 8 canali di sistema RadioFoundry. Nessun canale verrà troncato automaticamente.');
+      if(omitted.length)localWarnings.push(omitted.length+' annunci di traffico esclusi: le chiamate su canali non mappati potrebbero non essere seguite.');
+      const prefix=p.model[0]+p.network_id,systemId='sys_'+p.model+'_'+p.network_id;
+      const controls=entries.filter(e=>e.control),base=controls[0];
+      const tg=p.talkgroups.filter(r=>r.sites.some(s=>s===null||wanted.has(s))).sort((a,b)=>a.id-b.id);
+      const radios=options.privateContacts?p.contacts.filter(r=>r.id<0xFFFCDF&&r.sites.some(s=>s===null||wanted.has(s))).sort((a,b)=>a.id-b.id):[];
+      const references=[];
+      for(const r of [...tg,...radios]){
+        const group=tg.includes(r),id=systemId+(group?'_g':'_r')+r.id;
+        // RadioFoundry maps AllCall contacts to 0xFFFFFF. Local, zone and custom
+        // All Calls stay GroupCall so their actual numeric destination survives.
+        doc.contacts.push({dmr:{id,name:name(prefix+(group?' G':' R')+r.id+(r.label?' '+r.label:'')),type:group?(r.id===0xFFFFFF?'AllCall':'GroupCall'):'PrivateCall',number:r.id,ring:false}});
+        if(group)references.push(id);
+      }
+      if(!references.length&&options.monitor===false)localErrors.push('Nessun TG disponibile: abilita il monitor di tutti i TG o completa il censimento.');
+      const channelRefs=[];
+      function channel(suffix,groupList,contact){
+        if(!base)return;
+        const id=systemId+'_ch'+channelRefs.length;
+        doc.channels.push({dmr:{id,name:name(prefix+' '+suffix),rxFrequency:freq(base.rx),txFrequency:freq(base.rx),rxOnly:true,power:'Min',timeSlot:'TS1',colorCode:base.cc,
+          ...(groupList?{groupList}:{}),...(contact?{contact}:{}),radioFoundry:{mode:'T3',system:systemId,transmit:false,acceptInvalidCrc:false}}});
+        channelRefs.push(id);
+      }
+      if(options.monitor!==false||!references.length)channel('ALL');
+      for(let i=0;i<references.length;i+=LIMITS.groupMembers){
+        const members=references.slice(i,i+LIMITS.groupMembers),id=systemId+'_grp'+(i/LIMITS.groupMembers+1);
+        doc.groupLists.push({id,name:name(prefix+' TG '+(i/LIMITS.groupMembers+1)),contacts:members});
+        channel('TG '+(i/LIMITS.groupMembers+1),id,members[0]);
+      }
+      // A channel's talkgroup list is network-scoped. No private radio is added
+      // to a group list and no observed radio ID becomes this radio's own ID.
+      for(let i=0;i<channelRefs.length;i+=LIMITS.zoneChannels)doc.zones.push({id:systemId+'_zone'+i,name:name(prefix+' NET '+(i/LIMITS.zoneChannels+1)),A:channelRefs.slice(i,i+LIMITS.zoneChannels),B:[]});
+      doc.radioFoundry.systems.push({id:systemId,type:'T3',name:name(prefix+' '+p.model),transmit:false,ownId:0,authenticates:false,sharing:'off',settings:{
+        model:MODELS.indexOf(p.model),net:p.network_id,category,colorCode:base?.cc??1,allCalls:true,followAll:options.monitor!==false,privateCalls:false,
+        registerTalkgroups:false,learnSystem:false,acceptAls:false,acceptKill:false,acceptStun:false,noRoaming:false,ipGateway:false,planBaseHz:0,planSplitHz:0,sites:sites.map(s=>s.site)},
+        entries:entries.map(e=>({control:e.control,chan:e.channel,rxHz:freq(e.rx),txHz:0,cc:e.cc}))});
+      localWarnings.push('Solo ascolto: registrazione/TX e RoIP disabilitati; K/PSN e frequenze TX restano dati da fornire. Il TX base uguale a RX è soltanto un segnaposto RX-only.');
+      audit.push({network:p.key,sites:sites.map(s=>s.site),category,entries,omitted,contacts:tg.length+radios.length,group_lists:Math.ceil(references.length/32),errors:localErrors,warnings:localWarnings});
+      errors.push(...localErrors.map(s=>p.key+': '+s));warnings.push(...localWarnings.map(s=>p.key+': '+s));
+    }
+    for(const [key,limit,label] of [['contacts',LIMITS.contacts,'contatti'],['groupLists',LIMITS.groupLists,'liste TG'],['channels',LIMITS.channels,'canali'],['zones',LIMITS.zones,'zone']])if(doc[key].length>limit)errors.push('Limite RadioFoundry '+label+': '+doc[key].length+' > '+limit+'. Nessun troncamento automatico.');
+    return {ready:!errors.length,errors,warnings,audit,document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
+  }
+  return {assemble,yaml,LIMITS};
+})();

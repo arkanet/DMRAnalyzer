@@ -31,6 +31,17 @@ per verificare controlli, Neighbor e canalizzazione.
 
 Guida e opzioni: [Radio ID, talkgroup e All Call](docs/IDENTIFICATIVI.md).
 
+## Codeplug per reti selezionate
+
+La versione 0.4.0 esporta profili di rete indipendenti dal target e un codeplug
+**RadioFoundry SOLO ASCOLTO**, con selezione di una o più reti e dei relativi siti.
+Sistemi, contatti, TG, liste e zone mantengono riferimenti distinti per rete.
+Il controllo preliminare segnala dati mancanti, mappe provvisorie, conflitti e
+limiti del firmware. K/PSN, Radio ID proprio, uplink e RoIP non sono inventati.
+
+Il download funziona anche dal rapporto HTML offline. Include YAML, profilo JSON
+selezionato e rapporto di verifica. [Guida codeplug](docs/CODEPLUG.md).
+
 ## Avvio rapido
 
 Serve **Python 3.10 o successivo**. Scarica lo ZIP dalla pagina

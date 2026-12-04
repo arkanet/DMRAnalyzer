@@ -94,6 +94,7 @@ class FileCensus:
         self.name, self.frequency_hz = name, frequency_hz
         self.entries = {}
         self.bad_messages = 0
+        self.voice_keys = {}
 
     def ingest(self, source, destination, kind, evidence, origin, event_id=None, hz=None, lcn=None, timeslot=None, all_call=False):
         source, destination = number(source), number(destination)
@@ -145,6 +146,13 @@ class FileCensus:
         if row.get('PROTOCOL', 'DMR').upper() not in ('DMR', ''):
             return
         detail, event = row.get('DETAILS', ''), row.get('EVENT', '')
+        key = re.search(r'ENCRYPTION ALGORITHM:([A-Z0-9 _-]{1,80}?)\s+KEY:(\d{1,8})\b', detail)
+        if key:
+            token = key[1].strip(), int(key[2])
+            item = self.voice_keys.setdefault(token, {'algorithm':token[0], 'key_id':token[1], 'observations':0,
+                        'purpose':'voice_encryption_identifier_not_registration_key',
+                        'evidence':{'file':self.name,'line':line,'integrity':'event_logger'}})
+            item['observations'] += 1
         target = row.get('TO', '')
         if not target:
             found = re.search(r'\bTO:(\d+)\b', detail)
@@ -269,6 +277,7 @@ def attach(networks, files, contexts, options):
             if hz:
                 mapped[hz].add((net['key'], t['site']))
     grouped = collections.defaultdict(dict)
+    security = collections.defaultdict(list)
     for f in files:
         explicit = {(b['network'], b['site']) for b in options['source_bindings']
                     if fnmatch.fnmatchcase(f.name, b['pattern']) or fnmatch.fnmatchcase(pathlib.PurePosixPath(f.name).name, b['pattern'])}
@@ -277,6 +286,15 @@ def attach(networks, files, contexts, options):
         verified = contexts.get(f.name)
         if verified and explicit and next(iter(explicit)) != verified:
             raise AnalysisError('Associazione sorgente in conflitto con l’identità ricevuta nel log.')
+        if f.voice_keys:
+            context = verified or (next(iter(explicit)) if explicit else None)
+            if context is None and len(received[f.frequency_hz]) == 1:
+                context = next(iter(received[f.frequency_hz]))
+            if context is None and not received[f.frequency_hz] and len(mapped[f.frequency_hz]) == 1:
+                context = next(iter(mapped[f.frequency_hz]))
+            context = context or (options.get('event_network') or 'UNASSIGNED', None)
+            for item in f.voice_keys.values():
+                security[context[0]].append({**item,'site':context[1]})
         for entry in f.entries.values():
             attributed = 'unassigned'
             if verified:
@@ -335,4 +353,5 @@ def attach(networks, files, contexts, options):
                          'warnings': ['Osservazioni = righe/messaggi, non chiamate. Eventi distinti = EVENT_ID deduplicati per file e identificativo; non sommare fra ID/TG.',
                                       'ALL deduplica gli identificativi fra siti della stessa rete. Gli ID uguali in reti diverse restano separati.',
                                       'call_events e FLC PASSED sono dati del logger, non verifiche indipendenti del CRC. Le attribuzioni manuali e per correlazione restano esplicite.']}
+        net['observed_voice_keys'] = security[net['key']]
     return networks

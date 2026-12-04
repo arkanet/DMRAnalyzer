@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import zipfile
+from .profiles import make_profiles
 
 WEB = pathlib.Path(__file__).parent / "web"
 
@@ -127,6 +128,7 @@ def exports(data):
         "Radio_ID.csv": csv_text(fields, identifier_rows["radio"]),
         "Talkgroup.csv": csv_text(fields, identifier_rows["talkgroup"]),
         "Destinazioni.csv": csv_text(fields, identifier_rows["destination"]),
+        "Network_Profile.json": json.dumps(make_profiles(data), ensure_ascii=False, indent=2) + "\n",
         "Evidenze.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n",
     }
 
@@ -138,7 +140,7 @@ def mhz_string(hz):
 def render_report(data):
     template = (WEB / "report.html").read_text(encoding="utf-8")
     payload = json.dumps({"data": data, "files": exports(data)}, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    return template.replace("/*REPORT_DATA*/null", payload).replace("/*REPORT_CSS*/", (WEB / "style.css").read_text(encoding="utf-8")).replace("/*REPORT_JS*/", (WEB / "report.js").read_text(encoding="utf-8"))
+    return template.replace("/*REPORT_DATA*/null", payload).replace("/*REPORT_CSS*/", (WEB / "style.css").read_text(encoding="utf-8")).replace("/*CODEPLUG_JS*/", (WEB / "codeplug.js").read_text(encoding="utf-8")).replace("/*REPORT_JS*/", (WEB / "report.js").read_text(encoding="utf-8"))
 
 
 def write_bundle(data, destination):

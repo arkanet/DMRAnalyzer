@@ -9,3 +9,5 @@ DMRAnalyzer-output/
 *.zip
 .DS_Store
 .pytest_cache/
+
+.compat/
