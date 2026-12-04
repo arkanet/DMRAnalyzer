@@ -96,8 +96,12 @@ def main():
                              ("[data-download='Destinazioni.csv']","Destinazioni.csv"),("[data-download='Evidenze.json']","Evidenze.json"),
                              ("#save-html","Report.html"),("#save-zip","Rapporto.zip")]
                 for selector, name in downloads:
-                    with page.expect_download() as downloaded:
-                        page.locator(selector).click()
+                    print('Download check: '+name, flush=True)
+                    try:
+                        with page.expect_download() as downloaded:
+                            page.locator(selector).click()
+                    except Exception as error:
+                        raise RuntimeError(f'Download failed: {name}; browser errors: {errors}') from error
                     downloaded.value.save_as(out / name)
                 assert json.loads((out / "Evidenze.json").read_text())["summary"]["sites"] == 4
                 with zipfile.ZipFile(out / "Rapporto.zip") as z:
