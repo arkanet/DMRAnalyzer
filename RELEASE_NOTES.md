@@ -1,15 +1,15 @@
-# DMRAnalyzer 0.4.2
+# DMRAnalyzer 0.4.3
 
-Correzioni manuali del codeplug senza perdere i dati acquisiti.
+Interfaccia ed esportazione coerenti con il protocollo analizzato.
 
-- LCN e RX MHz modificabili su tutte le righe, compresi i dati non determinati.
-- Casella di inclusione per ogni riga di controllo e traffico; il master permette
-  anche la selezione/deselezione del gruppo del sito.
-- PAR rete selezionabile come acquisito oppure 00, 01, 10, 11, distinto dalla
-  categoria A/B della radio. PAR 00 non genera un falso codeplug compatibile.
-- Chiave di riga stabile: cambiare LCN/RX mantiene associati CC e provenienza.
-- Correzioni e selezioni conservate in JSON, verifica e rapporto HTML offline.
-- Profili Capacity Plus/Connect Plus modificabili e selezionabili nel JSON;
-  rimane esplicita la loro incompatibilità con il target RadioFoundry Tier III.
-- Test su correzioni, campi mancanti, righe escluse, maschere PAR, esportazione,
-  riapertura offline e importazione/round trip con RadioFoundry.
+- PAR e categoria A/B visibili soltanto per Tier III; rimossi da Capacity Plus,
+  Connect Plus e inventari senza identità Tier III verificata.
+- Capacity Plus mostra la portante ricevuta senza chiamarla controllo Tier III.
+- Messaggi distinti per protocollo non supportato, topologia non verificata e
+  dati incompleti: le modifiche manuali non cambiano la famiglia di protocollo.
+- Compatibilità mostrata prima dell'export; YAML disabilitato se la selezione
+  include reti non supportate, senza scartarle automaticamente.
+- JSON e ZIP dei profili sempre disponibili, con correzioni manuali, selezioni,
+  diagnostica e istruzioni coerenti anche quando non viene generato un YAML.
+- Verifiche automatiche su selezioni miste, dati mancanti, famiglie MOTOTRBO,
+  profili JSON/ZIP, riapertura HTML offline e importazione RadioFoundry.

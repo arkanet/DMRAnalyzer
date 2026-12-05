@@ -35,8 +35,20 @@ globalThis.DMRCodeplug=(()=>{
     }
     return rows;
   }
+  function targetSupport(p){
+    const protocol=p.protocol||(MODELS.includes(p.model)?'TIER_III':p.model)||'UNKNOWN';
+    const family={CAPACITY_PLUS:'Capacity Plus',CONNECT_PLUS:'Connect Plus'}[protocol]||{CAPACITY_PLUS:'Capacity Plus',CONNECT_PLUS:'Connect Plus'}[p.model];
+    const tier3=MODELS.includes(p.model)&&!family&&['TIER_III','CAPACITY_MAX'].includes(protocol);
+    const supported=tier3&&p.verified_topology===true;
+    let reason='';
+    if(family)reason='Protocollo '+family+' non supportato dall’esportatore RadioFoundry Tier III. Completare LCN, frequenze e CC non cambia il protocollo; il profilo JSON resta esportabile.';
+    else if(protocol==='INVENTORY')reason='Inventario senza topologia Tier III verificata: esportazione RadioFoundry Tier III non disponibile. Il profilo JSON resta esportabile.';
+    else if(!tier3)reason='Protocollo '+protocol+' non supportato dall’esportatore RadioFoundry Tier III. Il profilo JSON resta esportabile.';
+    else if(!supported)reason='Identità o topologia Tier III non verificata: completa l’analisi dei messaggi prima dell’export RadioFoundry. Il profilo JSON resta esportabile.';
+    return {protocol,tier3,supported,reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
+  }
   function assemble(profile,selections,options={}){
-    const errors=[],warnings=[],audit=[];
+    const errors=[],warnings=[],audit=[],unsupported=[];
     const doc={version:'0.15.1',settings:{},radioIDs:[],contacts:[],groupLists:[],channels:[],zones:[],radioFoundry:{systems:[]}};
     const selected=new Set();
     if(!Array.isArray(selections)||!selections.length)errors.push('Seleziona almeno una rete.');
@@ -46,7 +58,11 @@ globalThis.DMRCodeplug=(()=>{
       if(!p||selected.has(choice.key)){errors.push('Rete assente o duplicata: '+choice.key);continue;}
       selected.add(p.key);
       const localErrors=[],localWarnings=[],omitted=[];
-      if(!p.verified_topology||!MODELS.includes(p.model)){errors.push(p.key+': manca una rete Tier III verificata esportabile.');continue;}
+      const support=targetSupport(p);
+      if(!support.supported){
+        errors.push(p.key+': '+support.reason);unsupported.push({network:p.key,protocol:support.protocol,reason:support.reason});
+        audit.push({network:p.key,protocol:support.protocol,exportable:false,reason:support.reason,selection:choice});continue;
+      }
       if(!Number.isInteger(p.network_id)||p.network_id<0||p.network_id>[511,127,15,3][MODELS.indexOf(p.model)])localErrors.push('Network ID fuori dal range del modello.');
       const wanted=new Set(choice.sites||p.sites.filter(s=>s.received).map(s=>s.site));
       const sites=p.sites.filter(s=>wanted.has(s.site));
@@ -181,7 +197,7 @@ globalThis.DMRCodeplug=(()=>{
       errors.push(...localErrors.map(s=>p.key+': '+s));warnings.push(...localWarnings.map(s=>p.key+': '+s));
     }
     for(const [key,limit,label] of [['contacts',LIMITS.contacts,'contatti'],['groupLists',LIMITS.groupLists,'liste TG'],['channels',LIMITS.channels,'canali'],['zones',LIMITS.zones,'zone']])if(doc[key].length>limit)errors.push('Limite RadioFoundry '+label+': '+doc[key].length+' > '+limit+'. Nessun troncamento automatico.');
-    return {ready:!errors.length,errors,warnings,audit,document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
+    return {ready:!errors.length,errors,warnings,audit,unsupported,document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
   }
-  return {assemble,yaml,LIMITS,channelRows};
+  return {assemble,yaml,LIMITS,channelRows,targetSupport};
 })();

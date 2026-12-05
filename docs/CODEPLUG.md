@@ -183,3 +183,21 @@ nel profilo JSON. Le modifiche non cambiano la famiglia di protocollo acquisita:
 il target RadioFoundry Tier III continua a rifiutarle come sistemi Tier III.
 LCN/RX/CC, caselle e selettori PAR/categoria sopravvivono al salvataggio del
 rapporto HTML e alla sua riapertura offline.
+
+## Interfaccia e compatibilità per protocollo (0.4.3)
+
+PAR e categoria A/B compaiono soltanto nei profili Tier III. I profili Capacity
+Plus e Connect Plus conservano LCN, RX, CC e selezione delle righe, ma non espongono
+questi campi Tier III. In Capacity Plus la portante ricevuta non viene etichettata
+come controllo Tier III. La classificazione del protocollo acquisita resta invariata.
+
+La compatibilità del target viene mostrata prima del download: selezionando anche
+una sola famiglia non supportata, il pulsante YAML è disabilitato con motivo
+esplicito. La selezione non viene ridotta automaticamente alle sole reti compatibili.
+JSON e ZIP dei profili rimangono disponibili. Un protocollo non supportato è
+segnalato separatamente da una topologia Tier III non verificata o da campi mancanti.
+
+Il JSON selezionato contiene anche `export_target` con il risultato della verifica
+di compatibilità per rete. Lo ZIP senza YAML spiega il motivo in `LEGGIMI.txt` e
+conserva selezioni/correzioni in `Network_Profile.json` e diagnostica in `Verifica.json`.
+La stessa interfaccia e le correzioni rimangono disponibili nel rapporto HTML offline.

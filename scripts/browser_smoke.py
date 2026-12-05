@@ -202,6 +202,14 @@ def main():
                 for c in page.locator('.cp-net').all():c.uncheck()
                 page.locator('#cp-net-'+str(cap_index)).check()
                 cap_box=page.locator('.cp-network').nth(cap_index)
+                assert cap_box.locator('select').count()==0
+                connect_index=page.evaluate('CP.networks.findIndex(n=>n.protocol==="CONNECT_PLUS")')
+                assert page.locator('.cp-network').nth(connect_index).locator('select').count()==0
+                assert 'Portante ricevuta' in cap_box.inner_text()
+                assert 'Master / controllo' not in cap_box.inner_text()
+                assert page.locator('#cp-yaml').is_disabled()
+                assert 'Protocollo Capacity Plus non supportato' in page.locator('#cp-export-help').inner_text()
+                assert 'Pacchetto profili' in page.locator('#cp-bundle').inner_text()
                 cap_row=cap_box.locator('.cp-channel').first.locator('xpath=ancestor::tr')
                 cap_row.locator('.cp-channel').fill('7')
                 cap_row.locator('.cp-rx').fill('462.22500')
@@ -212,11 +220,38 @@ def main():
                 traffic_rows.first.locator('.cp-rx').fill('462.23750')
                 traffic_rows.first.locator('.cp-row-select').check()
                 page.locator('#cp-preview').click()
-                assert 'Tier III verificata' in page.locator('#cp-status').inner_text()
+                assert 'Protocollo Capacity Plus non supportato' in page.locator('#cp-status').inner_text()
+                assert 'Codeplug da completare' not in page.locator('#cp-status').inner_text()
                 with page.expect_download() as downloaded:page.locator('#cp-profile').click()
                 downloaded.value.save_as(out/'Capacity_Plus_Manual.json')
                 selection=json.loads((out/'Capacity_Plus_Manual.json').read_text())['selection'][0]
                 assert any(r['enabled'] and r['channel']==8 and r['rxHz']==462237500 for r in selection['channelEdits'])
+                assert 'par' not in selection and 'category' not in selection
+                with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
+                downloaded.value.save_as(out/'Capacity_Plus_Profiles.zip')
+                with zipfile.ZipFile(out/'Capacity_Plus_Profiles.zip') as archive:
+                    assert 'RadioFoundry_RX.yaml' not in archive.namelist()
+                    assert 'Nessun YAML RadioFoundry generato' in archive.read('LEGGIMI.txt').decode()
+                    assert json.loads(archive.read('Verifica.json'))['unsupported'][0]['protocol']=='CAPACITY_PLUS'
+                    assert json.loads(archive.read('Network_Profile.json'))['selection'][0]==selection
+                # A mixed selection is blocked as a whole; removing the unsupported
+                # family restores the target button, without dropping any profile.
+                page.locator('#cp-net-0').check()
+                assert page.locator('#cp-yaml').is_disabled()
+                page.locator('#cp-net-'+str(cap_index)).uncheck()
+                assert page.locator('#cp-yaml').is_enabled()
+                page.locator('#cp-net-0').uncheck()
+                assert page.locator('#cp-yaml').is_disabled()
+                page.locator('#cp-net-'+str(cap_index)).check()
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Capacity_Plus_Offline.html')
+                current_report=page.url
+                page.goto((out/'Capacity_Plus_Offline.html').resolve().as_uri())
+                assert page.locator('#cp-yaml').is_disabled()
+                assert page.locator('#cp-channel-'+str(cap_index)+'-1-0').input_value()=='7'
+                assert 'Capacity Plus' in page.locator('#cp-export-help').inner_text()
+                page.goto(current_report)
+                page.locator('#network').select_option(cap_key)
                 assert 'rest' in page.locator('#traffic').inner_text()
                 page.locator('#focus').select_option('1')
                 assert 'REST LSN' in page.locator('#detail').inner_text().upper()

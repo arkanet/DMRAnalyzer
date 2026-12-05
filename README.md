@@ -210,3 +210,7 @@ separate dalle evidenze e vengono conservate in JSON, verifica e HTML offline.
 Il selettore PAR include 00, 01, 10 e 11; la categoria della radio rimane A/B.
 I profili Capacity Plus e Connect Plus sono modificabili in JSON, senza essere
 trasformati in Tier III per l'export RadioFoundry.
+
+La patch 0.4.3 distingue i limiti del protocollo dai dati mancanti: PAR/categoria
+solo per Tier III, compatibilità visibile prima dell'export e ZIP dei profili
+con diagnostica esplicita quando il YAML RadioFoundry non è disponibile.

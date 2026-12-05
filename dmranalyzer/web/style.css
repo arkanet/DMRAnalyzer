@@ -8,3 +8,5 @@ h1,h2,.notice,.metric{overflow-wrap:anywhere}.metrics{grid-template-columns:repe
 .records-scroll{max-height:min(65vh,36rem);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.records-scroll thead th{position:sticky;top:0;z-index:1;background:var(--panel)}.cp-channel-list input[type=number]{width:7rem;max-width:100%}.cp-channel-list .check{margin:0}.cp-cc-source{white-space:normal;display:inline-block;min-width:9rem}@media print{.records-scroll{max-height:none;overflow:visible}.records-scroll thead th{position:static}}
 
 .cp-channel-list .cp-rx{width:11rem}.cp-evidence{display:block;font-size:11px;white-space:normal;max-width:12rem}
+
+button.cp-unavailable:disabled{cursor:not-allowed}.cp-support-note{border-left:3px solid var(--r);padding-left:12px;white-space:normal}

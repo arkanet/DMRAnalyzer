@@ -148,5 +148,31 @@ test('editable non-Tier-III rows do not turn Capacity Plus into a Tier III expor
   assert.equal(CP.channelRows(n).find(r=>!r.control).rxHz,null);
   const choice={key:n.key,sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:5,rxHz:421700000}]};
   const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,false);assert.equal(r.yaml,null);
-  assert.ok(r.errors.some(e=>e.includes('Tier III verificata')));
+  assert.ok(r.errors.some(e=>e.includes('Protocollo Capacity Plus non supportato')));
+  assert.deepEqual(r.unsupported.map(e=>e.protocol),['CAPACITY_PLUS']);
+  assert.deepEqual(r.audit[0].selection,choice);
+});
+
+test('protocol incompatibility is separate from unverified Tier III and missing fields',()=>{
+  const t=network();t.verified_topology=false;
+  assert.equal(CP.targetSupport(t).tier3,true);
+  assert.match(run(t).errors[0],/Identità o topologia Tier III non verificata/);
+  const inventory={...network(),protocol:'INVENTORY',verified_topology:false};
+  assert.equal(CP.targetSupport(inventory).tier3,false);assert.match(run(inventory).errors[0],/Inventario/);
+  assert.equal(CP.targetSupport({...network(),protocol:'UNKNOWN_PROTOCOL'}).supported,false);
+  const incomplete=network();incomplete.sites[0].channel=null;
+  const r=run(incomplete);assert.equal(r.unsupported.length,0);assert.match(r.errors.join(' '),/LCN o frequenza non determinati/);
+});
+test('manual fields and verified flags never convert proprietary families to Tier III',()=>{
+  for(const protocol of ['CAPACITY_PLUS','CONNECT_PLUS']){
+    const n={...network(),protocol,verified_topology:true};
+    const support=CP.targetSupport(n);assert.equal(support.tier3,false);assert.equal(support.supported,false);
+    const r=CP.assemble({networks:[n]},[{key:n.key,par:3,category:'a',sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:1,rxHz:422750000,colorCode:14}]}],{allowProvisional:true});
+    assert.equal(r.ready,false);assert.equal(r.yaml,null);assert.equal(r.errors.length,1);
+    assert.equal(r.unsupported[0].protocol,protocol);assert.equal(r.audit[0].exportable,false);
+    assert.ok(!r.errors[0].includes('manca una rete'));
+  }
+  const a=network(),b={...network(2),protocol:'CONNECT_PLUS'};
+  const result=CP.assemble({networks:[a,b]},[{key:a.key},{key:b.key}],{});
+  assert.equal(result.ready,false);assert.equal(result.yaml,null);assert.equal(result.audit.length,2);
 });
