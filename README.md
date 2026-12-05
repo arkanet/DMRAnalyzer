@@ -17,6 +17,18 @@ Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
 
+## Export RadioFoundry
+
+Dalla **0.5.0**, Capacity Plus e Connect Plus si importano come **canali DMR
+convenzionali RX**, organizzati in una zona per rete. Un TG rilevato viene
+associato come contatto; più TG formano una lista RX della stessa rete.
+Ogni portante selezionata può generare TS1, TS2 o entrambi (due canali).
+Non è inseguimento trunking Capacity Plus/Connect Plus: si ascoltano frequenze
+fisse con CC e slot impostati. Frequenze e CC mancanti vanno completati oppure
+le righe vanno deselezionate. I profili Tier III mantengono il proprio export.
+Le due modalità possono convivere nello stesso YAML, mantenendo reti, TG e zone
+separati. Le liste sopra 32 TG e le zone sopra 80 canali sono divise senza tagli.
+
 ## Identificativi per rete e sito
 
 La versione 0.3.0 aggiunge il censimento di radio ID, TG e All Call: vista **ALL**

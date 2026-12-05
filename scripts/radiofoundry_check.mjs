@@ -26,5 +26,28 @@ try{
   assert.equal(again.contacts.length,m.contacts.length);assert.equal(again.channels.length,m.channels.length);
   for(const [i,s] of again.systems.entries()){assert.deepEqual(s.fields.sites,[1,2,3]);assert.equal(s.entries.find(e=>e.chan===1901).cc,i===0?0:7);}
   assert.equal(again.systems[0].fields.category,'a');assert.equal(again.systems[1].fields.category,'b');
-  console.log('RadioFoundry interoperability passed: YAML import, no dropped fields, validation, binary round trip, network references and RX-only flags.');
+  // Ordinary DMR fallback: no tagged trunk system, fixed slots, contacts and
+  // network RX lists survive the official importer and binary round trip.
+  const cap=structuredClone(profile.networks[0]);
+  Object.assign(cap,{key:'CAPACITY_PLUS:FILE-synthetic',model:'CAPACITY_PLUS',protocol:'CAPACITY_PLUS',verified_topology:false,traffic_channels:[]});
+  cap.sites=cap.sites.slice(0,1);cap.sites[0].channel=null;cap.sites[0].cc=0;
+  cap.talkgroups=[{id:40,sites:[cap.sites[0].site]},{id:9999,sites:[cap.sites[0].site]}];
+  const conventional=DMRCodeplug.assemble({networks:[cap]},[{key:cap.key}],{});
+  assert.equal(conventional.ready,true,conventional.errors.join('\n'));
+  const cm=empty();assert.deepEqual(importQdmr(cm,conventional.yaml).notes,[]);
+  assert.equal(cm.systems.length,0);assert.equal(cm.channels.length,2);assert.equal(cm.zones.length,1);assert.equal(cm.rxLists.length,1);
+  assert.deepEqual(cm.channels.map(c=>c.timeslot),[1,2]);
+  assert.ok(cm.channels.every(c=>c.mode==='dmr'&&!c.kind&&c.rxOnly&&c.colorCode===0&&c.contact&&c.rxList===cm.rxLists[0]));
+  assert.deepEqual(cm.rxLists[0].contacts.map(c=>c.id),[40,9999]);assert.equal(validate(cm).filter(p=>p.level==='error').length,0);
+  const ca=decode(encode(cm));assert.equal(ca.systems.length,0);assert.equal(ca.channels.length,2);
+  assert.deepEqual(ca.channels.map(c=>c.timeslot),[1,2]);assert.ok(ca.channels.every(c=>c.rxOnly&&c.colorCode===0&&c.contact.id===40&&c.rxList.contacts.length===2));
+  assert.equal(ca.zones[0].channels.length,2);
+  cap.talkgroups=cap.talkgroups.slice(0,1);
+  const one=DMRCodeplug.assemble({networks:[cap]},[{key:cap.key,channelEdits:[{id:'master:'+cap.sites[0].site,enabled:true,slots:[2]}]}],{});
+  const single=empty();assert.deepEqual(importQdmr(single,one.yaml).notes,[]);assert.equal(single.channels.length,1);assert.equal(single.rxLists.length,0);assert.equal(single.channels[0].contact.id,40);assert.equal(single.channels[0].timeslot,2);
+  const mixed=DMRCodeplug.assemble({networks:[profile.networks[0],cap]},[selections[0],{key:cap.key}],{allowProvisional:true});
+  assert.equal(mixed.ready,true);const mm=empty();assert.deepEqual(importQdmr(mm,mixed.yaml).notes,[]);
+  assert.equal(mm.systems.length,1);assert.ok(mm.channels.some(c=>c.kind===1));assert.ok(mm.channels.some(c=>!c.kind&&c.mode==='dmr'));
+  assert.equal(validate(mm).filter(p=>p.level==='error').length,0);
+  console.log('RadioFoundry interoperability passed: YAML import, no dropped fields, validation, binary round trip, network references, conventional DMR zones/TG/lists/slots and RX-only flags.');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

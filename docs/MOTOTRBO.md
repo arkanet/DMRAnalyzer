@@ -120,3 +120,11 @@ revisione `686262788ae7ad4288de32ab6705ff05b0881f7b`:
 
 Nessun sorgente Java è incluso nel pacchetto. I numeri dei bit sono da zero,
 MSB first; il CRC dei CSBK segue gli 80 bit informativi.
+
+## Export convenzionale RadioFoundry (0.5.0)
+
+Capacity Plus e Connect Plus possono produrre YAML RadioFoundry come portanti
+DMR convenzionali RX, con slot selezionabili, TG, liste RX e zona per rete.
+Questo percorso non implementa l'inseguimento trunking di queste famiglie.
+Per istruzioni, dati mancanti, suddivisione di liste/zone e limiti:
+[Codeplug RadioFoundry](CODEPLUG.md#canali-dmr-convenzionali-per-capacity-plusconnect-plus-050).

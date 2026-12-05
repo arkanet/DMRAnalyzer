@@ -202,25 +202,34 @@ def main():
                 for c in page.locator('.cp-net').all():c.uncheck()
                 page.locator('#cp-net-'+str(cap_index)).check()
                 cap_box=page.locator('.cp-network').nth(cap_index)
-                assert cap_box.locator('select').count()==0
+                assert cap_box.locator('[id^=cp-par-],[id^=cp-category-]').count()==0
+                assert cap_box.locator('.cp-slots').count()>0
                 connect_index=page.evaluate('CP.networks.findIndex(n=>n.protocol==="CONNECT_PLUS")')
-                assert page.locator('.cp-network').nth(connect_index).locator('select').count()==0
+                assert page.locator('.cp-network').nth(connect_index).locator('[id^=cp-par-],[id^=cp-category-]').count()==0
                 assert 'Portante ricevuta' in cap_box.inner_text()
                 assert 'Master / controllo' not in cap_box.inner_text()
-                assert page.locator('#cp-yaml').is_disabled()
-                assert 'Protocollo Capacity Plus non supportato' in page.locator('#cp-export-help').inner_text()
-                assert 'Pacchetto profili' in page.locator('#cp-bundle').inner_text()
+                assert page.locator('#cp-yaml').is_enabled()
+                assert 'DMR convenzionali RX' in page.locator('#cp-export-help').inner_text()
+                for c in cap_box.locator('.cp-row-select').all():c.uncheck()
                 cap_row=cap_box.locator('.cp-channel').first.locator('xpath=ancestor::tr')
                 cap_row.locator('.cp-channel').fill('7')
                 cap_row.locator('.cp-rx').fill('462.22500')
                 cap_row.locator('.cp-row-select').check()
+                cap_row.locator('.cp-slots').select_option('2')
+                for c in cap_box.locator('.cp-lcn-cc').all():c.locator('xpath=ancestor::tr').locator('.cp-row-select').uncheck()
                 traffic_rows=cap_box.locator('tbody tr').filter(has=page.locator('.cp-lcn-cc'))
                 assert traffic_rows.count()>0
                 traffic_rows.first.locator('.cp-channel').fill('8')
                 traffic_rows.first.locator('.cp-rx').fill('462.23750')
                 traffic_rows.first.locator('.cp-row-select').check()
                 page.locator('#cp-preview').click()
-                assert 'Protocollo Capacity Plus non supportato' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'DMR convenzionale' in page.locator('#cp-status').inner_text()
+                conv=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document')
+                assert conv['radioFoundry']['systems']==[]
+                assert len(conv['zones'])==1 and len(conv['channels'])==3
+                assert len(conv['groupLists'])==1 and len(conv['groupLists'][0]['contacts'])==2
+                assert all(c['dmr']['rxOnly'] and c['dmr']['contact'] and c['dmr']['groupList'] for c in conv['channels'])
                 assert 'Codeplug da completare' not in page.locator('#cp-status').inner_text()
                 with page.expect_download() as downloaded:page.locator('#cp-profile').click()
                 downloaded.value.save_as(out/'Capacity_Plus_Manual.json')
@@ -230,14 +239,14 @@ def main():
                 with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
                 downloaded.value.save_as(out/'Capacity_Plus_Profiles.zip')
                 with zipfile.ZipFile(out/'Capacity_Plus_Profiles.zip') as archive:
-                    assert 'RadioFoundry_RX.yaml' not in archive.namelist()
-                    assert 'Nessun YAML RadioFoundry generato' in archive.read('LEGGIMI.txt').decode()
-                    assert json.loads(archive.read('Verifica.json'))['unsupported'][0]['protocol']=='CAPACITY_PLUS'
+                    assert 'RadioFoundry_RX.yaml' in archive.namelist()
+                    assert 'DMR convenzionale RX' in archive.read('LEGGIMI.txt').decode()
+                    assert json.loads(archive.read('Verifica.json'))['audit'][0]['mode']=='conventional'
                     assert json.loads(archive.read('Network_Profile.json'))['selection'][0]==selection
-                # A mixed selection is blocked as a whole; removing the unsupported
-                # family restores the target button, without dropping any profile.
+                # Tier III and conventional fallback can share a codeplug while
+                # remaining separate network scopes.
                 page.locator('#cp-net-0').check()
-                assert page.locator('#cp-yaml').is_disabled()
+                assert page.locator('#cp-yaml').is_enabled()
                 page.locator('#cp-net-'+str(cap_index)).uncheck()
                 assert page.locator('#cp-yaml').is_enabled()
                 page.locator('#cp-net-0').uncheck()
@@ -247,7 +256,10 @@ def main():
                 downloaded.value.save_as(out/'Capacity_Plus_Offline.html')
                 current_report=page.url
                 page.goto((out/'Capacity_Plus_Offline.html').resolve().as_uri())
-                assert page.locator('#cp-yaml').is_disabled()
+                assert page.locator('#cp-yaml').is_enabled()
+                assert page.locator('#cp-slots-'+str(cap_index)+'-1-0').input_value()=='2'
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
                 assert page.locator('#cp-channel-'+str(cap_index)+'-1-0').input_value()=='7'
                 assert 'Capacity Plus' in page.locator('#cp-export-help').inner_text()
                 page.goto(current_report)

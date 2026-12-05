@@ -76,8 +76,9 @@ RadioFoundry alla revisione `72242ab0cea6bb463863e0fa5aa0bb4f8187b548`.
   in sistemi separati per aggirare il problema.
 - Nessun troncamento automatico: un limite superato è un errore esplicito.
 - I TG sono distribuiti su liste da 32; non si aggiungono radio privati alle liste.
-- Dati non attribuiti, reti solo dichiarate, Capacity Plus e Connect Plus restano
-  consultabili nel JSON ma non vengono convertiti in falsi sistemi Tier III.
+- Dati non attribuiti e reti solo dichiarate restano consultabili nel JSON.
+- Capacity Plus e Connect Plus usano il percorso DMR convenzionale RX dalla 0.5.0;
+  non vengono convertiti in sistemi Tier III.
 
 Il roaming Tier III rimane abilitato all'interno del sistema e dei siti selezionati.
 La whitelist limita i siti ammessi; non equivale a roaming fra sistemi diversi.
@@ -201,3 +202,58 @@ Il JSON selezionato contiene anche `export_target` con il risultato della verifi
 di compatibilità per rete. Lo ZIP senza YAML spiega il motivo in `LEGGIMI.txt` e
 conserva selezioni/correzioni in `Network_Profile.json` e diagnostica in `Verifica.json`.
 La stessa interfaccia e le correzioni rimangono disponibili nel rapporto HTML offline.
+
+## Canali DMR convenzionali per Capacity Plus/Connect Plus (0.5.0)
+
+Il target RadioFoundry offre due percorsi nello stesso YAML:
+
+| Rete | Contenuto importato |
+| --- | --- |
+| Tier III verificata | Sistema Tier III e relativa mappa, canali, TG/liste e zone |
+| Capacity Plus / Connect Plus | Canali DMR convenzionali RX, contatti TG, liste RX e zona della rete |
+| Inventario o protocollo sconosciuto | Profilo JSON con diagnostica; nessuna conversione automatica |
+
+Le note delle versioni 0.4.x sopra descrivono il precedente limite del target.
+La 0.5.0 abilita il YAML convenzionale per le famiglie Capacity Plus/Connect Plus,
+mostrando esplicitamente la modalità nel riquadro di rete e nella verifica.
+Non crea un sistema trunking RadioFoundry per queste famiglie e non finge di
+implementare registrazione, rest-channel tracking o roaming proprietario.
+
+Per esportare:
+
+1. Seleziona rete e righe delle portanti da includere.
+2. Completa RX e CC. LCN può rimanere sconosciuto nel percorso convenzionale:
+   il canale usa direttamente frequenza, CC e slot. La numerazione originale
+   resta nel profilo e nella verifica. Righe selezionate con RX/CC mancanti
+   bloccano il YAML; le righe deselezionate non vengono esportate.
+3. Scegli **TS1**, **TS2** o **TS1 + TS2** nella colonna Slot RX. Il valore
+   iniziale include entrambi: due canali sulla stessa portante. Con un solo slot,
+   viene creato un canale per portante. Più righe della stessa portante, sito e CC
+   sono riunite, conservando l'unione degli slot e la provenienza.
+4. Accetta i dati provvisori per frequenze previste o modificate manualmente.
+5. Scarica il YAML o il pacchetto codeplug ZIP, quindi usa **Open File** in
+   RadioFoundry. L'importazione sostituisce le tabelle aperte: conserva una copia.
+
+Un solo TG produce un contatto associato a ciascun canale. Più TG producono una
+lista RX, sempre collegata ai canali della stessa rete. Sono inclusi solo TG dei
+siti selezionati o attribuiti alla rete senza sito specifico; i radio ID privati
+opzionali non entrano nelle liste RX. All Call personalizzate/locali conservano
+l'ID numerico. La sola All Call 0xFFFFFF usa il tipo AllCall.
+
+Sopra 32 TG le liste sono suddivise e ogni combinazione portante/slot viene
+replicata per lista, con avviso. La zona della rete contiene i canali generati;
+sopra 80 canali viene suddivisa in più zone numerate. I limiti globali continuano
+a bloccare il file invece di perdere voci. Il limite di 8 sistemi Tier III non
+si applica al numero di reti esportate in modo convenzionale.
+
+Se i log non contengono TG, i canali vengono importati senza contatto o lista RX,
+con avviso esplicito: i TG vanno completati nell'editor o va usato il monitor
+DMR della radio. L'opzione “Segui tutti i TG” del generatore riguarda il solo
+Tier III e non abilita automaticamente il monitor sui canali convenzionali.
+
+L'export è RX-only; TX=RX è il segnaposto richiesto dal formato, senza dedurre
+uplink o autorizzazioni. Non vengono aggiunte credenziali o radio ID propri.
+`selection.channelEdits[].slots` conserva gli slot scelti; `Verifica.json`
+riporta `mode: conventional`, portanti, canali generati, CC, slot e sorgenti.
+Gli identificatori di contatti/liste/canali/zone includono la chiave della rete:
+TG uguali su reti diverse restano separati. Le scelte sopravvivono all'HTML offline.

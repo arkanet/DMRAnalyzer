@@ -148,9 +148,8 @@ test('editable non-Tier-III rows do not turn Capacity Plus into a Tier III expor
   assert.equal(CP.channelRows(n).find(r=>!r.control).rxHz,null);
   const choice={key:n.key,sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:5,rxHz:421700000}]};
   const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,false);assert.equal(r.yaml,null);
-  assert.ok(r.errors.some(e=>e.includes('Protocollo Capacity Plus non supportato')));
-  assert.deepEqual(r.unsupported.map(e=>e.protocol),['CAPACITY_PLUS']);
-  assert.deepEqual(r.audit[0].selection,choice);
+  assert.ok(r.errors.some(e=>e.includes('RX MHz mancante')));
+  assert.equal(r.unsupported.length,0);assert.equal(r.audit[0].mode,'conventional');
 });
 
 test('protocol incompatibility is separate from unverified Tier III and missing fields',()=>{
@@ -166,13 +165,75 @@ test('protocol incompatibility is separate from unverified Tier III and missing 
 test('manual fields and verified flags never convert proprietary families to Tier III',()=>{
   for(const protocol of ['CAPACITY_PLUS','CONNECT_PLUS']){
     const n={...network(),protocol,verified_topology:true};
-    const support=CP.targetSupport(n);assert.equal(support.tier3,false);assert.equal(support.supported,false);
+    const support=CP.targetSupport(n);assert.equal(support.tier3,false);assert.equal(support.supported,true);assert.equal(support.mode,'conventional');
     const r=CP.assemble({networks:[n]},[{key:n.key,par:3,category:'a',sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:1,rxHz:422750000,colorCode:14}]}],{allowProvisional:true});
-    assert.equal(r.ready,false);assert.equal(r.yaml,null);assert.equal(r.errors.length,1);
-    assert.equal(r.unsupported[0].protocol,protocol);assert.equal(r.audit[0].exportable,false);
-    assert.ok(!r.errors[0].includes('manca una rete'));
+    assert.equal(r.ready,true,r.errors.join(' '));assert.equal(r.document.radioFoundry.systems.length,0);
+    assert.equal(r.audit[0].mode,'conventional');assert.equal(r.document.zones.length,1);
   }
   const a=network(),b={...network(2),protocol:'CONNECT_PLUS'};
   const result=CP.assemble({networks:[a,b]},[{key:a.key},{key:b.key}],{});
-  assert.equal(result.ready,false);assert.equal(result.yaml,null);assert.equal(result.audit.length,2);
+  assert.equal(result.ready,true,result.errors.join(' '));assert.equal(result.document.radioFoundry.systems.length,1);assert.equal(result.audit.length,2);
+});
+
+function cap(key='CAPACITY_PLUS:FILE-alpha'){
+  const n=network();n.key=key;n.model='CAPACITY_PLUS';n.protocol='CAPACITY_PLUS';n.verified_topology=false;
+  n.sites=n.sites.slice(0,1);n.sites[0].channel=null;return n;
+}
+test('Capacity Plus single TG creates RX channels, zone and contact without a trunk system',()=>{
+  const n=cap();n.talkgroups=[{id:40,sites:[1]}];const before=structuredClone(n),r=run(n);
+  assert.equal(r.ready,true,r.errors.join(' '));const d=r.document;
+  assert.equal(d.radioFoundry.systems.length,0);assert.equal(d.channels.length,2);assert.equal(d.zones.length,1);
+  assert.deepEqual(d.channels.map(c=>c.dmr.timeSlot),['TS1','TS2']);assert.equal(d.contacts.length,1);assert.equal(d.groupLists.length,0);
+  assert.ok(d.channels.every(c=>c.dmr.rxOnly&&c.dmr.colorCode===1&&c.dmr.contact===d.contacts[0].dmr.id&&!c.dmr.groupList&&!c.dmr.radioFoundry.mode));
+  assert.deepEqual(d.zones[0].A,d.channels.map(c=>c.dmr.id));assert.deepEqual(n,before);
+});
+test('multiple network TGs create RX lists, keeping radio IDs and custom All Call distinct',()=>{
+  const n=cap(),r=run(n,{privateContacts:true});assert.equal(r.ready,true);
+  const d=r.document;assert.equal(d.groupLists.length,1);
+  assert.equal(d.groupLists[0].contacts.length,4); // Site 2's TG 164 is excluded.
+  assert.ok(d.channels.every(c=>c.dmr.groupList===d.groupLists[0].id&&c.dmr.contact));
+  assert.ok(d.groupLists[0].contacts.every(ref=>!ref.includes('_r')));
+  assert.equal(d.contacts.find(c=>c.dmr.number===9999).dmr.type,'GroupCall');assert.equal(d.contacts.find(c=>c.dmr.number===16777215).dmr.type,'AllCall');
+});
+test('physical carrier duplicates collapse while slot edits and missing LCN are respected',()=>{
+  const n=cap();n.traffic_channels=[{site:1,channel:1,freq_mhz:'420.10000',tag:'R'}];
+  const rows=CP.channelRows(n),r=CP.assemble({networks:[n]},[{key:n.key,sites:[1],channelEdits:rows.map(row=>({id:row.id,enabled:true,slots:[2]}))}],{});
+  assert.equal(r.ready,true,r.errors.join(' '));assert.equal(r.document.channels.length,1);assert.equal(r.document.channels[0].dmr.timeSlot,'TS2');
+  assert.equal(r.audit[0].carriers[0].origins.length,2);
+});
+test('missing or invalid conventional RX/CC/slots block export until completed or excluded',()=>{
+  const n=cap();n.traffic_channels=[{site:1,channel:1,freq_mhz:null,tag:'U'}];
+  const row=CP.channelRows(n).find(r=>!r.control),choice={key:n.key,sites:[1],channelEdits:[{id:row.id,enabled:true,rxHz:null}]};
+  assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,false);
+  choice.channelEdits[0].enabled=false;assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,true);
+  for(const edit of [{rxHz:421000001},{rxHz:421000000,colorCode:16},{rxHz:421000000,slots:[0]},{rxHz:421000000,slots:[1,1]}]){
+    choice.channelEdits=[{id:row.id,enabled:true,...edit}];assert.equal(CP.assemble({networks:[n]},[choice],{allowProvisional:true}).ready,false);
+  }
+  choice.channelEdits=[{id:row.id,enabled:true,rxHz:421000000,colorCode:0,slots:[1]}];
+  const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,true);assert.equal(r.document.channels.at(-1).dmr.colorCode,0);
+});
+test('provisional conventional frequencies require acceptance and CC edits inherit per site',()=>{
+  const n=cap();n.traffic_channels=[{site:1,channel:4,freq_mhz:'421.00000',tag:'P'}];
+  const choice={key:n.key,sites:[1],channelEdits:[{id:'master:1',enabled:true,colorCode:0}]};
+  assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,false);
+  const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,true);assert.ok(r.document.channels.every(c=>c.dmr.colorCode===0));
+});
+test('conventional network namespaces and zones remain separate even with identical TG numbers',()=>{
+  const a=cap(),b=cap('CAPACITY_PLUS:FILE-beta');b.protocol='CONNECT_PLUS';
+  const r=CP.assemble({networks:[a,b]},[{key:a.key},{key:b.key}],{});assert.equal(r.ready,true);
+  assert.equal(r.document.zones.length,2);const all=[...r.document.channels.map(c=>c.dmr.id),...r.document.contacts.map(c=>c.dmr.id),...r.document.groupLists.map(c=>c.id),...r.document.zones.map(c=>c.id)];
+  assert.equal(new Set(all).size,all.length);assert.equal(r.document.contacts.filter(c=>c.dmr.number===40).length,2);
+  r.document.groupLists.forEach(l=>assert.ok(l.contacts.every(id=>id.startsWith(l.id.split('_grp')[0]))));
+});
+test('RX list and zone chunking keep every TG/channel without silent truncation',()=>{
+  const n=cap();n.talkgroups=Array.from({length:70},(_,i)=>({id:i+1,sites:[1]}));const r=run(n);
+  assert.equal(r.ready,true);assert.deepEqual(r.document.groupLists.map(g=>g.contacts.length),[32,32,6]);assert.equal(r.document.channels.length,6);
+  const m=cap();m.sites=Array.from({length:41},(_,i)=>({...m.sites[0],site:i+1,freq_hz:420100000+i*12500}));
+  const z=run(m);assert.equal(z.ready,true);assert.deepEqual(z.document.zones.map(z=>z.A.length),[80,2]);assert.equal(z.document.channels.length,82);
+});
+test('conventional global channel limits are checked without applying Tier III system limits',()=>{
+  const networks=Array.from({length:9},(_,i)=>cap('CAPACITY_PLUS:FILE-'+i));
+  assert.equal(CP.assemble({networks},networks.map(n=>({key:n.key})),{}).ready,true);
+  const n=cap();n.traffic_channels=Array.from({length:512},(_,i)=>({site:1,channel:i+1,freq_mhz:(421+i*.0125).toFixed(5),tag:'P'}));
+  const r=run(n,{allowProvisional:true});assert.equal(r.ready,false);assert.ok(r.errors.some(e=>e.includes('canali: 1026 > 1024')));
 });

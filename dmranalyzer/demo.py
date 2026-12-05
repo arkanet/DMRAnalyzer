@@ -91,6 +91,10 @@ def make_motorola_demo():
         lines += [line("CC:2 CSBK CAP+ NEIGHBORS", csbk(59, 16, [(19, 5, 4), (25, 4, 1), (29, 3, 1), (32, 4, 2), (36, 4, 8)]))] * 3
         lines += [line("CC:2 CSBK CAP+ SITE STATUS", csbk(62, 16, [(19, 5, 4), (24, 8, 0x80)]))]
         archive.writestr("capplus_460500000_Hz_demo.log", "\n".join(lines))
+        archive.writestr("capplus_460500000_Hz_call_events.log",
+                         "TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n"
+                         "2026:01:01:12:00:00,Group Call,DMR,1001,40,cap-demo-1\n"
+                         "2026:01:01:12:00:01,Group Call,DMR,1002,321,cap-demo-2\n")
         lines = [line("SLC MOTOROLA CON+ CONTROL CHANNEL NETWORK:12 SITE:2", slc([(0, 4, 10), (4, 12, 12), (16, 8, 2)]))] * 4
         lines += [line("CC:3 CSBK CON+ NEIGHBORS", csbk(1, 6, [(16, 8, 3), (24, 8, 13)]))] * 3
         lines += [line("CC:3 CSBK CON+ VOICE CHANNEL USER", csbk(3, 6, [(64, 5, 31)]))]
