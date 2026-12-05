@@ -36,7 +36,11 @@ profilo senza mischiare reti diverse. Questa versione non configura un accesso T
 Nel riquadro **Codeplug per reti selezionate · RadioFoundry**:
 
 1. Seleziona una o più reti e i siti da usare.
-2. Verifica categoria A/B e Color Code. Un CC esplicito è un override manuale.
+2. Verifica categoria A/B e Color Code. Dalla 0.4.1 ogni sito mostra una tabella
+   dei propri LCN: il CC master è precompilato dal valore rilevato e modificabile;
+   ciascun LCN di traffico ha un campo CC indipendente. Senza CC proprio, eredita
+   il master del sito. Un CC di traffico già rilevato rimane indipendente dal master.
+   Le modifiche sono manuali, valgono da 0 a 15 e non sovrascrivono le evidenze.
 3. Se decidi di testare LCN candidati o frequenze previste, abilita l'opzione
    apposita: il rapporto di verifica conserva l'accettazione dei dati provvisori.
 4. Scegli se includere anche i contatti radio privati e se seguire tutti i TG.
@@ -121,3 +125,22 @@ scartati, validazione e round trip binario. Non è una prova sull'hardware RF.
 - [RadioFoundry: record Tier III e limiti](https://radiofoundry.org/docs/spec/dmr-trunking-codeplug)
 - [RadioFoundry: autenticazione e motore Tier III](https://radiofoundry.org/docs/spec/dmr-trunking)
 - [Sorgenti RadioFoundry usati per la verifica](https://github.com/RadioFoundry/RadioFoundry/tree/72242ab0cea6bb463863e0fa5aa0bb4f8187b548/site/static/js/codeplug)
+
+## Correzioni CC e contenitori lunghi (0.4.1)
+
+La selezione JSON conserva `siteColorCodes` per i master modificati e
+`channelColorCodes` per le modifiche a sito/LCN/frequenza. Lo stesso LCN di reti o
+siti diversi non condivide automaticamente la modifica. Il rapporto di verifica
+conserva l'origine del CC di ogni voce: ricevuto sul master, ricevuto sul LCN,
+modificato sul master o modificato sul LCN. Il campo CC generale della 0.4.0 è
+sostituito nell'interfaccia dai campi per master e LCN.
+
+Le modifiche CC e le selezioni vengono conservate anche nel rapporto HTML salvato
+e nel relativo ZIP. In evidenze e profili, i valori originali acquisiti rimangono
+separati dalle modifiche manuali.
+
+Le tabelle e gli elenchi con più di 20 record hanno scorrimento interno e altezza
+limitata. Le intestazioni delle tabelle rimangono visibili durante lo scorrimento;
+la tastiera può dare il focus al contenitore. I record non vengono eliminati e
+gli export restano completi. Filtrando a 20 record o meno, l'altezza torna libera.
+La paginazione del censimento rimane disponibile; la stampa espande i contenitori.

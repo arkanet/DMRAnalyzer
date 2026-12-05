@@ -1,6 +1,7 @@
 """Optional development check. Requires Playwright and an installed Chrome browser."""
 
 import argparse
+import io
 import json
 import pathlib
 import re
@@ -70,12 +71,17 @@ def main():
                 page.locator('#identifier-table tbody tr').first.click()
                 assert 'call_events' in page.locator('#identifier-detail').inner_text()
                 page.locator('#identifier-kind').select_option('all')
+                assert page.locator('#cp-master-0-1').input_value()=='1'
+                assert page.locator('#cp-master-0-2').input_value()=='2'
+                page.locator('#cp-master-0-1').fill('0')
                 page.locator('#cp-preview').click()
                 assert 'candidato' in page.locator('#cp-status').inner_text()
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-contacts').check()
                 page.locator('#cp-preview').click()
                 assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert page.locator('#cp-master-0-2').input_value()=='2'
+                assert page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0].entries.find(e=>e.chan===101).cc')==0
                 page.locator('.cp-site[data-site="2"]').uncheck()
                 values=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.contacts.map(c=>c.dmr.number)')
                 assert 164 not in values
@@ -89,6 +95,7 @@ def main():
                     assert archive.testzip() is None
                     assert 'RadioFoundry_RX.yaml' in archive.namelist()
                     assert len(json.loads(archive.read('Network_Profile.json'))['networks'])==1
+                    assert json.loads(archive.read('Network_Profile.json'))['selection'][0]['siteColorCodes']==[{'site':1,'colorCode':0}]
                 page.screenshot(path=str(out / "report-desktop.png"), full_page=True)
                 downloads = [("[data-download='Rete.txt']","Rete.txt"),("[data-download='Siti.csv']","Siti.csv"),
                              ("[data-download='Neighbor.csv']","Neighbor.csv"),("[data-download='Canali.csv']","Canali.csv"),
@@ -115,6 +122,7 @@ def main():
                 page.wait_for_selector("#sites tr")
                 assert page.locator("#sites tr").count() == 4
                 assert page.locator("#new-analysis").is_hidden()
+                assert page.locator('#cp-master-0-1').input_value()=='0'
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
                 assert 'pronto' in page.locator('#cp-status').inner_text()
@@ -137,6 +145,24 @@ def main():
                 page.locator("#network").select_option("HUGE:1")
                 assert 'Capacity Max' in page.locator('#title').inner_text()
                 assert '120' in page.locator('#traffic').inner_text()
+                assert page.locator('#cp-master-0-1').input_value()=='1'
+                payload=page.locator('.cp-network').first.locator('.cp-lcn-cc[data-site="1"][data-channel="120"]')
+                assert payload.input_value()==''
+                page.locator('#cp-master-0-1').fill('9')
+                assert payload.get_attribute('placeholder')=='Master 9'
+                payload.fill('0')
+                page.locator('#cp-select-0-2').uncheck()
+                page.locator('#cp-provisional').check()
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                entries=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0].entries')
+                assert next(e for e in entries if e['chan']==100)['cc']==9
+                assert next(e for e in entries if e['chan']==120)['cc']==0
+                with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
+                downloaded.value.save_as(out/'MOTOTRBO_CC.zip')
+                with zipfile.ZipFile(out/'MOTOTRBO_CC.zip') as archive:
+                    config=json.loads(archive.read('Network_Profile.json'))['selection'][0]
+                    assert config['channelColorCodes']==[{'site':1,'channel':120,'rxHz':450350000,'colorCode':0}]
                 page.locator("#network").select_option("CONNECT_PLUS:12")
                 assert page.locator('#sites tr').count() == 3
                 assert '30' in page.locator('#traffic').inner_text()
@@ -159,7 +185,11 @@ def main():
                     assert {n['protocol'] for n in result['networks']} == {'CAPACITY_MAX','CAPACITY_PLUS','CONNECT_PLUS'}
                 page.goto(address)
                 text='TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n'+''.join(f'2026:01:01:12:00:00,Group Call,DMR,{2000+i},{40+i%3},event{i}\n' for i in range(120))
-                page.locator('#capture-file').set_input_files({'name':'only_events.log','mimeType':'text/plain','buffer':text.encode()})
+                archive_bytes=io.BytesIO()
+                with zipfile.ZipFile(archive_bytes,'w') as archive:
+                    archive.writestr('only_events.log',text)
+                    for i in range(20):archive.writestr(f'empty{i}.log','TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n')
+                page.locator('#capture-file').set_input_files({'name':'only_events.zip','mimeType':'application/zip','buffer':archive_bytes.getvalue()})
                 page.locator('summary').click()
                 page.locator('#source-bindings').fill('only_events.log;HUGE:1;6')
                 # Non-Latin labels must survive the HTTP options header too.
@@ -169,12 +199,20 @@ def main():
                 assert 'dichiarata' in page.locator('#title').inner_text()
                 assert page.locator('#sites tr').count()==0
                 assert page.locator('#identifier-table tbody tr').count()==50
+                assert page.locator('#identifier-table').evaluate('e=>e.classList.contains("records-scroll")&&e.scrollHeight>e.clientHeight')
+                capture_box=page.locator('#captures').locator('..').locator('..')
+                assert capture_box.evaluate('e=>e.classList.contains("records-scroll")&&e.scrollHeight>e.clientHeight')
+                page.evaluate('window.scrollTestRow=document.getElementById("captures").lastElementChild;scrollTestRow.remove();updateRecordLimits()')
+                assert not capture_box.evaluate('e=>e.classList.contains("records-scroll")')
+                page.evaluate('document.getElementById("captures").append(scrollTestRow);updateRecordLimits()')
+                assert capture_box.evaluate('e=>e.classList.contains("records-scroll")')
                 page.locator('#identifier-next').click()
                 assert '2 /' in page.locator('#identifier-page').inner_text()
                 page.locator('#identifier-site').select_option('6')
                 page.locator('#identifier-kind').select_option('all_call')
                 assert page.locator('#identifier-table tbody tr').count()==1
                 assert '日本' in page.locator('#identifier-table').inner_text()
+                assert not page.locator('#identifier-table').evaluate('e=>e.classList.contains("records-scroll")')
                 with page.expect_download() as downloaded:page.locator('#identifier-csv').click()
                 downloaded.value.save_as(out/'Identificativi_vista.csv')
                 assert len((out/'Identificativi_vista.csv').read_text(encoding='utf-8-sig').splitlines())==2

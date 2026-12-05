@@ -1,19 +1,15 @@
-# DMRAnalyzer 0.4.0
+# DMRAnalyzer 0.4.1
 
-Primo export di codeplug RadioFoundry per una o più reti Tier III selezionate.
+Correzioni dell'interfaccia codeplug e degli elenchi lunghi.
 
-- Profili indipendenti dal produttore con MODEL/NET, siti, Neighbor, LCN/RX/CC,
-  TG, contatti e provenienza; PAR e registrazione dagli ALOHA con CRC valido.
-- Un sistema logico per rete, selezione dei siti, liste TG e zone con riferimenti
-  separati per rete. All Call locali/personalizzate mantengono il proprio ID.
-- YAML qdmr + radioFoundry in SOLO ASCOLTO, JSON selezionati e ZIP con verifica.
-- Controlli sui limiti RadioFoundry, LCN in conflitto, CC mancanti e dati provvisori.
-  Nessun troncamento o generazione di reti da soli eventi non verificati.
-- Key ID voce separati da K/PSN di autenticazione; Radio ID proprio, segreti,
-  frequenze TX e RoIP non vengono inventati dai log.
-- Controlli con parser/encoder RadioFoundry ufficiali a revisione fissata,
-  round trip binario e prove browser/offline.
-
-Formato importabile e compatibilità via radio sono verifiche distinte. Le estensioni
-vendor e le mappe sperimentali restano esplicite; non è una prova hardware RF.
-Guida: docs/CODEPLUG.md.
+- Color Code rilevato precompilato sul master di ciascun sito.
+- Tabella dei canali per rete/sito con campo CC modificabile per singolo LCN.
+  I canali senza CC proprio ereditano il master; CC 0 è un valore valido.
+- Modifiche indipendenti fra master, LCN, siti e reti, conservate nel YAML,
+  nella selezione JSON e nel rapporto di verifica con la relativa provenienza.
+- Modifiche e selezioni conservate anche nel rapporto HTML scaricato e nello ZIP.
+- Contenitori scrollabili oltre 20 record, intestazioni fisse per le tabelle,
+  focus da tastiera e contenuti completi negli export. I filtri ripristinano
+  l'altezza libera quando la selezione torna a 20 record o meno.
+- Verifiche automatiche su CC ricevuti/manuali, eredità, valore zero, export,
+  rilettura RadioFoundry e soglia di scorrimento 20/21.

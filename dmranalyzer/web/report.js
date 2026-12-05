@@ -12,10 +12,20 @@ function table(headers, rows) {
   headers.forEach(h => hr.append(node('th', h))); head.append(hr);
   rows.forEach(r => { const tr = node('tr'); r.forEach(v => cell(tr, v)); body.append(tr); }); t.append(head, body); return t;
 }
+function limitRecords(container, records){
+  if(!container)return;
+  container.classList.toggle('records-scroll',records>20);
+  container.dataset.recordCount=records;
+  if(records>20){container.tabIndex=0;container.setAttribute('role','region');container.setAttribute('aria-label','Elenco scorrevole, '+records+' record');}
+  else{container.removeAttribute('tabindex');container.removeAttribute('role');container.removeAttribute('aria-label');}
+}
+function updateRecordLimits(){
+  document.querySelectorAll('.scroll > table').forEach(t=>limitRecords(t.parentElement,Array.from(t.tBodies).reduce((n,b)=>n+b.rows.length,0)));
+}
 function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
 function sourceNodes() { return current.nodes.filter(n => n.received); }
 function identityLabel(net) { return net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
-function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); if($('identifier-site').querySelector('option[value="'+value+'"]')){$('identifier-site').value=String(value);identifierPage=0;renderIdentifiers();} }
+function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); if($('identifier-site').querySelector('option[value="'+value+'"]')){$('identifier-site').value=String(value);identifierPage=0;renderIdentifiers();} limitRecords($('detail'),value==='all'?sourceNodes().length:1);updateRecordLimits(); }
 function selectNetwork() {
   current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
   $('title').textContent = current.brand + ' · ' + identityLabel(current);
@@ -23,6 +33,7 @@ function selectNetwork() {
   const metrics = current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
   $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
   $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
+  limitRecords($('warnings'),current.warnings.length);
   $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option','Site '+n.site+' ['+n.tag+']',{value:String(n.site)})));
   const p = current.plan;
   $('plan').textContent = p ? 'Piano ' + (p.origin === 'user' ? 'manuale' : 'inferito da ' + p.anchor_count + ' ancore') + ': RX MHz = ' + (p.base_hz/1e6).toFixed(5) + ' + (LCN − ' + p.first_lcn + ') × ' + (p.step_hz/1e6).toFixed(5) + '. Le frequenze non ricevute restano [P].' : 'Nessun piano coerente determinato: nessuna frequenza viene inventata per i canali non mappati.';
@@ -35,6 +46,7 @@ function renderTable() {
     [n.site, channel(n), n.freq_mhz, badge(n.tag), n.cc === null ? 'non verificato' : n.cc, n.announced_by.join(', ') || '—'].forEach(v => cell(row,v));
     row.onclick = () => chooseSite(n.site); row.onkeydown = e => { if (e.key === 'Enter') chooseSite(n.site); }; return row;
   }));
+  updateRecordLimits();
 }
 function details(value) {
   const box = $('detail'); box.replaceChildren();
@@ -55,9 +67,10 @@ function details(value) {
   if(n.received_frequencies.length>1) box.append(node('p','Frequenze ricevute: '+n.received_frequencies.map(f=>(f/1e6).toFixed(5)).join(', ')+' MHz'));
 }
 function renderMatrix() {
-  if(!current.nodes.length){$('matrix').replaceChildren(node('p','Nessuna matrice Neighbor verificata per questo gruppo.'));return;}
+  if(!current.nodes.length){$('matrix').replaceChildren(node('p','Nessuna matrice Neighbor verificata per questo gruppo.'));limitRecords($('matrix'),0);return;}
   const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
   $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
+  updateRecordLimits();
 }
 function channelOrigin(t) {
   const status=t.status||'';
@@ -68,8 +81,9 @@ function channelOrigin(t) {
 }
 function renderTraffic() {
   const rows=current.channels||current.traffic;
-  if (!rows.length) { $('traffic').replaceChildren(node('p','Nessun canale annunciato interpretabile nella cattura.')); return; }
+  if (!rows.length) { $('traffic').replaceChildren(node('p','Nessun canale annunciato interpretabile nella cattura.'));limitRecords($('traffic'),0); return; }
   $('traffic').replaceChildren(table(['Site sorgente','LCN','LSN','TS','Ruolo','RX piano/mappa','Stato','Messaggi','Origine'],rows.map(t=>[t.site,t.channel,t.lsn||'—',t.timeslot||(t.timeslots||[]).join(', ')||'—',t.role||'traffic',t.freq_mhz,badge(t.tag),t.count,channelOrigin(t)])));
+  updateRecordLimits();
 }
 function drawGraph(value) {
   if(!current.nodes.length){$('graph').replaceChildren(node('p','Nessuna topologia verificata. I dati disponibili sono nel censimento degli identificativi.'));return;}
@@ -138,6 +152,7 @@ function renderIdentifiers(){
   identifierPage=Math.min(identifierPage,pages-1);
   $('identifier-summary').textContent=count(view.filter(r=>r.kind==='radio').length)+' radio ID · '+count(view.filter(r=>r.kind==='talkgroup').length)+' TG (incluse '+count(view.filter(r=>r.classification.startsWith('all_call')).length)+' All Call) · '+count(view.filter(r=>r.kind==='destination').length)+' destinazioni incerte. Risultati del filtro: '+count(rows.length)+'.';
   const visible=rows.slice(identifierPage*identifierPageSize,(identifierPage+1)*identifierPageSize);
+  limitRecords($('identifier-table'),visible.length);
   if(!visible.length)$('identifier-table').replaceChildren(node('p','Nessun identificativo per questa selezione.'));
   else {
     const t=table(['Tipo','ID','Hex','Etichetta / All Call','Siti','Osservazioni','Eventi/file','Prima osservazione','Ultima osservazione','Corrispondenti'],visible.map(r=>[kindNames[r.kind]||r.kind,r.id,r.hex,r.label||'—',identifierSites(r),count(r.observations),count(r.event_records),r.first_seen||'—',r.last_seen||'—',r.peers.slice(0,8).map(p=>(p.kind==='radio'?'ID ':p.kind==='talkgroup'?'TG ':'? ')+p.id).join(', ')+(r.peers.length>8?' +'+(r.peers.length-8):'')]));
@@ -146,6 +161,7 @@ function renderIdentifiers(){
   }
   $('identifier-page').textContent='Pagina '+(identifierPage+1)+' / '+pages;
   $('identifier-prev').disabled=identifierPage===0;$('identifier-next').disabled=identifierPage+1>=pages;
+  updateRecordLimits();
 }
 for(const id of ['identifier-site','identifier-kind','identifier-sort'])$(id).onchange=()=>{identifierPage=0;$('identifier-detail').replaceChildren();renderIdentifiers();};
 $('identifier-search').oninput=()=>{identifierPage=0;$('identifier-detail').replaceChildren();renderIdentifiers();};
@@ -157,7 +173,7 @@ $('identifier-csv').onclick=()=>{
   download('DMRAnalyzer_Identificativi_vista.csv',['\ufeff'+[headers,...rows].map(row=>row.map(quote).join(';')).join('\r\n')+'\r\n'],'text/csv;charset=utf-8');
 };
 function download(name,parts,type){const blob=new Blob(parts,{type}),url=URL.createObjectURL(blob),link=node('a',undefined,{href:url,download:name});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
-function reportHTML(){return '<!doctype html>\n'+document.documentElement.outerHTML;}
+function reportHTML(){rememberCodeplug();return '<!doctype html>\n'+document.documentElement.outerHTML;}
 const zipTable=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
 function crc32(bytes){let c=0xFFFFFFFF;for(const b of bytes)c=zipTable[(c^b)&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
 function zip(entries){
@@ -178,7 +194,9 @@ $('network').replaceChildren(...D.networks.map(n=>node('option',identityLabel(n)
 $('network').onchange=selectNetwork;$('focus').onchange=()=>chooseSite($('focus').value);$('filter').onchange=renderTable;
 $('input-name').textContent=D.input_name+' · '+count(D.summary.messages)+' messaggi · '+count(D.files.reduce((a,f)=>a+(f.event_rows||0),0))+' righe eventi · '+D.networks.length+' reti/gruppi';
 $('full-report').textContent=FILES['Rete.txt'];$('hash').textContent='SHA256 input: '+D.input_sha256;$('version').textContent='DMRAnalyzer '+D.version;
+limitRecords($('full-report'),FILES['Rete.txt'].split('\n').length);
 $('captures').replaceChildren(...D.files.map(f=>{const row=node('tr');[f.name,count(f.messages),count(f.failed),count(f.sync_loss),(f.first||'—')+' — '+(f.last||'—')].forEach(v=>cell(row,v));return row;}));
+updateRecordLimits();
 const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);
 $('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Neighbor con CRC ricalcolato valido e identità sorgente coerente.'),node('p',count(badGrants)+' righe etichettate come grant con MSG completo falliscono il CRC. '+count(protectedCount)+' blocchi grant protetti o vendor restano non interpretati.'),node('p','Il CRC a 16 bit non esclude ogni falso positivo: vengono richieste ripetizione e identità sorgente coerente. Le evidenze JSON conservano file, riga e messaggio esadecimale.'));
 $('integrity').append(node('p',count((D.motorola_unverified||[]).reduce((a,e)=>a+e.count,0))+' messaggi Motorola senza MSG grezzo: conservati come diagnostica, senza trasformarli in Neighbor o canali verificati. Le identità SLC usano un CRC8 distinto dal CRC16 CSBK.'));
@@ -189,30 +207,69 @@ const CP=JSON.parse(FILES['Network_Profile.json']);
 function configureCodeplug(){
   $('codeplug-networks').replaceChildren(...CP.networks.map((p,i)=>{
     const box=node('fieldset',undefined,{className:'cp-network'}),legend=node('legend');
-    const select=node('input',undefined,{type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
+    const select=node('input',undefined,{id:'cp-net-'+i,type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
     const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
     if(!p.verified_topology)box.append(node('p','Profilo consultabile in JSON; questa rete non è un Tier III verificato esportabile nel target RadioFoundry.',{className:'form-note'}));
-    const choices=node('div',undefined,{className:'controls'});
+    const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     p.sites.forEach(s=>{
-      const check=node('input',undefined,{type:'checkbox',className:'cp-site',checked:s.received});check.dataset.site=s.site;
-      const row=node('label',undefined,{className:'check'});row.append(check,node('span','Site '+s.site+' · LCN '+(s.channel??'?')+(s.channel_status==='candidate'?'*':'')+' · '+s.freq_mhz+' MHz ['+s.tag+']'));choices.append(row);
-    });box.append(choices);
+      const check=node('input',undefined,{id:'cp-select-'+i+'-'+s.site,type:'checkbox',className:'cp-site',checked:s.received});check.dataset.site=s.site;
+      const siteLabel=node('label',undefined,{className:'check'});siteLabel.append(check,node('span','Site '+s.site));
+      const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
+      const master=node('input',undefined,{id:'cp-master-'+i+'-'+s.site,type:'number',min:0,max:15,step:1,className:'cp-master-cc',value:validCC(s.cc)?String(s.cc):'',placeholder:validCC(s.cc)?'Rilevato '+s.cc:'Non rilevato'});
+      master.dataset.site=s.site;master.dataset.original=validCC(s.cc)?s.cc:'';
+      master.setAttribute('aria-label','Color Code master '+p.key+' Site '+s.site);
+      const masterSource=node('span',validCC(s.cc)?'Rilevato':'Non rilevato',{className:'form-note cp-cc-source'});
+      const inherit=[];
+      const refresh=()=>{
+        masterSource.textContent=master.value!==''&&Number(master.value)!==s.cc?'Manuale':validCC(s.cc)?'Rilevato':'Non rilevato';
+        inherit.forEach(({input,hint})=>{
+          const value=master.value!==''?master.value:validCC(s.cc)?s.cc:'?';
+          input.placeholder='Master '+value;
+          hint.textContent=input.value!==''?'Manuale':'Eredita master ('+value+')';
+        });
+      };
+      master.addEventListener('input',refresh);
+      rows.push([siteLabel,'Master / controllo',(s.channel??'?')+(s.channel_status==='candidate'?'*':''),s.freq_mhz+' ['+s.tag+']',master,masterSource]);
+      const seen=new Set();
+      p.traffic_channels.filter(t=>t.site===s.site).forEach(t=>{
+        const rx=Number(t.freq_mhz)*1e6,key=t.channel+':'+rx;
+        if(seen.has(key)||(t.channel===s.channel&&rx===s.freq_hz))return;
+        seen.add(key);
+        const observed=t.cc??t.color_code;
+        const input=node('input',undefined,{id:'cp-lcn-'+i+'-'+s.site+'-'+t.channel+'-'+(Number.isFinite(rx)?Math.round(rx):'unknown'),type:'number',min:0,max:15,step:1,className:'cp-lcn-cc',value:validCC(observed)?String(observed):''});
+        Object.assign(input.dataset,{site:s.site,channel:t.channel,rxHz:Number.isFinite(rx)&&rx>0?Math.round(rx):'',original:validCC(observed)?observed:''});
+        input.setAttribute('aria-label','Color Code '+p.key+' Site '+s.site+' LCN '+t.channel);
+        const hint=node('span',validCC(observed)?'Rilevato LCN':'',{className:'form-note cp-cc-source'});
+        if(validCC(observed))input.addEventListener('input',()=>{hint.textContent=input.value!==''&&Number(input.value)!==observed?'Manuale':'Rilevato LCN';});
+        else{inherit.push({input,hint});input.addEventListener('input',refresh);}
+        rows.push(['Site '+s.site,'Traffico',t.channel,t.freq_mhz+' ['+t.tag+']',input,hint]);
+      });
+      refresh();
+    });
+    if(rows.length)choices.append(table(['Sito / Usa','Tipo','LCN','RX MHz','Color Code','Origine CC'],rows));
+    else choices.append(node('p','Nessun canale di sito disponibile.',{className:'form-note'}));
+    box.append(choices);
     const controls=node('div',undefined,{className:'controls'});
     const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
-    const cc=node('input',undefined,{id:'cp-cc-'+i,type:'number',min:0,max:15,placeholder:'CC rilevato'});
-    const cl=node('label','Categoria: ');cl.append(category);const ccl=node('label','CC esplicito: ');ccl.append(cc);controls.append(cl,ccl);box.append(controls);return box;
+    const cl=node('label','Categoria: ');cl.append(category);controls.append(cl);box.append(controls,node('p','CC da 0 a 15. Il master è precompilato dal sito; un LCN senza CC proprio eredita il master. Le modifiche manuali restano distinte dai valori rilevati.',{className:'form-note'}));return box;
   }));
+  limitRecords($('codeplug-networks'),CP.networks.length);updateRecordLimits();
 }
 function codeplugSelection(){
   return Array.from(document.querySelectorAll('.cp-net:checked')).map(check=>{
-    const i=Number(check.dataset.index),box=check.closest('fieldset'),cc=$('cp-cc-'+i).value;
-    return {key:CP.networks[i].key,sites:Array.from(box.querySelectorAll('.cp-site:checked')).map(c=>Number(c.dataset.site)),category:$('cp-category-'+i).value,...(cc!==''?{colorCode:Number(cc)}:{})};
+    const i=Number(check.dataset.index),box=check.closest('fieldset');
+    const sites=Array.from(box.querySelectorAll('.cp-site:checked')).map(c=>Number(c.dataset.site));
+    const edited=selector=>Array.from(box.querySelectorAll(selector)).filter(c=>sites.includes(Number(c.dataset.site))&&c.value!==''&&(c.dataset.original===''||Number(c.value)!==Number(c.dataset.original)));
+    return {key:CP.networks[i].key,sites,category:$('cp-category-'+i).value,
+      siteColorCodes:edited('.cp-master-cc').map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
+      channelColorCodes:edited('.cp-lcn-cc').map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:c.dataset.rxHz===''?null:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
 }
 function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,monitor:$('cp-monitor').checked};}
 function checkCodeplug(){
   const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
   $('cp-status').replaceChildren(node('h3',result.ready?'Codeplug RX pronto per l’importazione':'Codeplug da completare'),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
+  limitRecords($('cp-status'),result.errors.length+result.warnings.length);
   return result;
 }
 function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
@@ -227,3 +284,16 @@ $('cp-bundle').onclick=()=>{
   download('DMRAnalyzer_Codeplug.zip',zip(entries),'application/zip');
 };
 configureCodeplug();
+function rememberCodeplug(){
+  const state={};document.querySelectorAll('#codeplug-panel input[id],#codeplug-panel select[id]').forEach(c=>{state[c.id]=c.type==='checkbox'?c.checked:c.value;});
+  if($('codeplug-state'))$('codeplug-state').textContent=JSON.stringify(state).replaceAll('<','\\u003c');
+}
+function restoreCodeplug(){
+  let state;try{state=JSON.parse($('codeplug-state')?.textContent||'{}');}catch{return;}
+  for(const [id,value] of Object.entries(state||{})){
+    const input=$(id);if(!input||!input.closest('#codeplug-panel'))continue;
+    if(input.type==='checkbox')input.checked=value===true;else if(typeof value==='string')input.value=value;
+  }
+  document.querySelectorAll('.cp-master-cc,.cp-lcn-cc').forEach(c=>c.dispatchEvent(new Event('input')));
+}
+restoreCodeplug();

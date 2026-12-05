@@ -65,3 +65,35 @@ test('model ranges, receive grid and empty non-monitor lists do not create misle
   const b=network();b.sites[0].freq_hz=420100125;assert.equal(run(b).ready,false);
   const c=network();c.talkgroups=[];assert.equal(run(c,{monitor:false}).ready,false);assert.equal(run(c,{monitor:true}).ready,true);
 });
+test('master and per-LCN CC overrides are independent, including zero and observed payload CC',()=>{
+  const n=network();
+  n.traffic_channels=[{site:1,channel:100,freq_mhz:'421.00000'},{site:1,channel:101,freq_mhz:'421.01250',cc:4},{site:2,channel:102,freq_mhz:'422.00000'}];
+  const choice={key:n.key,siteColorCodes:[{site:1,colorCode:9}],channelColorCodes:[{site:1,channel:100,rxHz:421000000,colorCode:0},{site:2,channel:102,rxHz:422000000,colorCode:7}]};
+  const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,true,r.errors.join('\n'));
+  const e=Object.fromEntries(r.audit[0].entries.map(e=>[e.channel,e]));
+  assert.equal(e[10].cc,9);assert.equal(e[12].cc,2);assert.equal(e[100].cc,0);assert.equal(e[101].cc,4);assert.equal(e[102].cc,7);
+  assert.equal(e[100].color_code_sources[0].source,'manual_lcn');assert.equal(e[101].color_code_sources[0].source,'received_channel');
+  assert.equal(r.document.radioFoundry.systems[0].settings.colorCode,9);
+  assert.equal(r.document.radioFoundry.systems[0].entries.find(e=>e.chan===100).cc,0);
+});
+test('a missing payload CC inherits the edited master without touching another site',()=>{
+  const n=network();n.traffic_channels=[{site:1,channel:100,freq_mhz:'421.00000'},{site:2,channel:101,freq_mhz:'422.00000'}];
+  const r=CP.assemble({networks:[n]},[{key:n.key,siteColorCodes:[{site:1,colorCode:8}]}],{allowProvisional:true});
+  assert.equal(r.ready,true);assert.equal(r.audit[0].entries.find(e=>e.channel===100).cc,8);assert.equal(r.audit[0].entries.find(e=>e.channel===101).cc,2);
+});
+test('invalid, conflicting and out-of-selection CC edits block the YAML',()=>{
+  const n=network();
+  for(const choice of [
+    {key:n.key,siteColorCodes:[{site:1,colorCode:16}]},
+    {key:n.key,siteColorCodes:[{site:1,colorCode:1.5}]},
+    {key:n.key,siteColorCodes:[{site:1,colorCode:1},{site:1,colorCode:2}]},
+    {key:n.key,sites:[1],siteColorCodes:[{site:2,colorCode:1}]},
+    {key:n.key,channelColorCodes:[{site:1,channel:100,rxHz:421000000,colorCode:-1}]},
+    {key:n.key,channelColorCodes:[{site:1,channel:100,rxHz:421000000,colorCode:1},{site:1,channel:100,rxHz:421000000,colorCode:2}]}
+  ]){const r=CP.assemble({networks:[n]},[choice],{});assert.equal(r.ready,false);assert.equal(r.yaml,null);}
+});
+test('CC edits stay in their network and never mutate received profile data',()=>{
+  const a=network(1),b=network(2),before=structuredClone(a);
+  const r=CP.assemble({networks:[a,b]},[{key:a.key,siteColorCodes:[{site:1,colorCode:0}]},{key:b.key}],{});
+  assert.equal(r.ready,true);assert.equal(r.document.radioFoundry.systems[0].entries[0].cc,0);assert.equal(r.document.radioFoundry.systems[1].entries[0].cc,1);assert.deepEqual(a,before);
+});

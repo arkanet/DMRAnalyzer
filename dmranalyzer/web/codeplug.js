@@ -47,29 +47,52 @@ globalThis.DMRCodeplug=(()=>{
       if(!allowed.has(category))localErrors.push('Categoria A/B incompatibile con i PAR dei siti selezionati.');
       if(!sites.some(s=>(s.access||[]).length))localWarnings.push('PAR assente: categoria '+category.toUpperCase()+' scelta per il profilo RX, da verificare.');
       const overrides=choice.colorCode;
-      const ccOf=s=>Number.isInteger(overrides)&&overrides>=0&&overrides<=15?overrides:s.cc;
+      const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
+      const siteCC=new Map(),channelCC=new Map();
+      if(overrides!==undefined&&!validCC(overrides))localErrors.push('Color Code generale non valido: usa un intero da 0 a 15.');
+      for(const row of choice.siteColorCodes||[]){
+        if(!wanted.has(row.site)||!validCC(row.colorCode)){localErrors.push('Color Code master non valido o sito fuori selezione.');continue;}
+        if(siteCC.has(row.site)&&siteCC.get(row.site)!==row.colorCode)localErrors.push('Color Code master in conflitto per Site '+row.site);
+        siteCC.set(row.site,row.colorCode);
+      }
+      for(const row of choice.channelColorCodes||[]){
+        if(!wanted.has(row.site)||!Number.isInteger(row.channel)||row.channel<1||row.channel>4094||!validCC(row.colorCode)
+            ||(row.rxHz!==null&&(!Number.isInteger(row.rxHz)||row.rxHz<=0))){localErrors.push('Color Code per LCN non valido o sito fuori selezione.');continue;}
+        const key=row.site+':'+row.channel+':'+row.rxHz;
+        if(channelCC.has(key)&&channelCC.get(key)!==row.colorCode)localErrors.push('Color Code in conflitto per LCN '+row.channel+' del Site '+row.site);
+        channelCC.set(key,row.colorCode);
+      }
+      function ccOf(s,channel,rx,observed){
+        const key=s.site+':'+channel+':'+rx;
+        if(channelCC.has(key))return {cc:channelCC.get(key),source:'manual_lcn'};
+        if(validCC(observed))return {cc:observed,source:'received_channel'};
+        if(siteCC.has(s.site))return {cc:siteCC.get(s.site),source:'manual_master'};
+        if(validCC(overrides))return {cc:overrides,source:'manual_network'};
+        return {cc:s.cc,source:'received_master'};
+      }
       const table=new Map();
-      function add(channel,rx,cc,control,origin){
+      function add(channel,rx,resolved,control,origin){
+        const {cc,source}=resolved;
         if(!Number.isInteger(channel)||channel<1||channel>4094||!Number.isInteger(rx)||rx<=0){localErrors.push('LCN o frequenza non determinati: '+origin);return;}
         if(rx%10!==0){localErrors.push('Frequenza fuori dalla griglia RadioFoundry di 10 Hz: '+origin);return;}
         if(!Number.isInteger(cc)||cc<0||cc>15){localErrors.push('Color Code non determinato: '+origin+'. Imposta un CC esplicito.');return;}
         const old=table.get(channel);
         if(old&&(old.rx!==rx||old.cc!==cc)){localErrors.push('LCN '+channel+' riutilizzato con frequenza/CC diversi: seleziona un sottoinsieme coerente di siti.');return;}
-        table.set(channel,{channel,rx,cc,control:control||old?.control||false,origins:[...(old?.origins||[]),origin]});
+        table.set(channel,{channel,rx,cc,control:control||old?.control||false,origins:[...(old?.origins||[]),origin],color_code_sources:[...(old?.color_code_sources||[]),{origin,source,cc}]});
       }
       for(const s of sites){
         const provisional=s.tag!=='R'||s.channel_status==='candidate';
         if(provisional&&!options.allowProvisional){localErrors.push('Site '+s.site+': frequenza o LCN candidato. Verifica e abilita i dati provvisori per includerlo.');continue;}
         if(provisional)localWarnings.push('Site '+s.site+': mappa provvisoria accettata esplicitamente.');
         if(!(Number(s.aloha_fids?.['0'])>=3))localWarnings.push('Site '+s.site+': ALOHA FID0 non confermato; RadioFoundry potrebbe non riconoscere il controllo vendor.');
-        add(s.channel,s.freq_hz,ccOf(s),true,'controllo Site '+s.site);
+        add(s.channel,s.freq_hz,ccOf(s,s.channel,s.freq_hz),true,'controllo Site '+s.site);
       }
       for(const t of p.traffic_channels){
         if(!wanted.has(t.site))continue;
         if(!options.allowProvisional){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza prevista/non correlata'});continue;}
         const s=sites.find(s=>s.site===t.site),rx=hz(t.freq_mhz);
         if(!rx){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza non determinata'});continue;}
-        add(t.channel,rx,ccOf(s),false,'traffico Site '+t.site);
+        add(t.channel,rx,ccOf(s,t.channel,rx,t.cc??t.color_code),false,'traffico Site '+t.site);
       }
       const entries=[...table.values()].sort((a,b)=>Number(b.control)-Number(a.control)||a.channel-b.channel);
       if(!entries.some(e=>e.control))localErrors.push('Nessun controllo valido.');

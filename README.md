@@ -42,6 +42,10 @@ limiti del firmware. K/PSN, Radio ID proprio, uplink e RoIP non sono inventati.
 Il download funziona anche dal rapporto HTML offline. Include YAML, profilo JSON
 selezionato e rapporto di verifica. [Guida codeplug](docs/CODEPLUG.md).
 
+La patch 0.4.1 precompila il Color Code sul master di ogni sito e permette di
+modificarlo anche per singolo LCN. Le modifiche restano negli export e nell'HTML
+salvato. Le sezioni con più di 20 record usano uno scorrimento interno.
+
 ## Avvio rapido
 
 Serve **Python 3.10 o successivo**. Scarica lo ZIP dalla pagina
