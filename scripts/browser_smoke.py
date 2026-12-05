@@ -85,7 +85,7 @@ def main():
                 page.locator('#cp-par-0').select_option('3')
                 page.locator('#cp-category-0').select_option('b')
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 assert page.locator('#cp-master-0-2').input_value()=='2'
                 assert page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0].entries.find(e=>e.chan===101).cc')==0
                 page.locator('.cp-site[data-site="2"]').uncheck()
@@ -133,7 +133,7 @@ def main():
                 assert page.locator('#cp-category-0').input_value()=='b'
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 page.set_viewport_size({"width":390,"height":844})
                 page.screenshot(path=str(out / "report-mobile.png"), full_page=True)
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "report mobile overflow"
@@ -168,7 +168,7 @@ def main():
                 page.locator('#cp-select-0-2').uncheck()
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 entries=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0].entries')
                 assert next(e for e in entries if e['chan']==100)['cc']==9
                 assert next(e for e in entries if e['chan']==121)['cc']==0
@@ -187,7 +187,7 @@ def main():
                 assert restored.locator('.cp-channel').input_value()=='121'
                 assert restored.locator('.cp-rx').input_value()=='450.36250'
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 page.goto(mototrbo_report)
                 page.locator("#network").select_option("CONNECT_PLUS:12")
                 assert page.locator('#sites tr').count() == 3
@@ -222,8 +222,9 @@ def main():
                 traffic_rows.first.locator('.cp-channel').fill('8')
                 traffic_rows.first.locator('.cp-rx').fill('462.23750')
                 traffic_rows.first.locator('.cp-row-select').check()
+                page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 assert 'DMR convenzionale' in page.locator('#cp-status').inner_text()
                 conv=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document')
                 assert conv['radioFoundry']['systems']==[]
@@ -259,7 +260,7 @@ def main():
                 assert page.locator('#cp-yaml').is_enabled()
                 assert page.locator('#cp-slots-'+str(cap_index)+'-1-0').input_value()=='2'
                 page.locator('#cp-preview').click()
-                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert 'pronto' in page.locator('#cp-status').inner_text(), page.locator('#cp-status').inner_text()
                 assert page.locator('#cp-channel-'+str(cap_index)+'-1-0').input_value()=='7'
                 assert 'Capacity Plus' in page.locator('#cp-export-help').inner_text()
                 page.goto(current_report)
