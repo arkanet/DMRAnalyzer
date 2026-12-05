@@ -29,6 +29,26 @@ le righe vanno deselezionate. I profili Tier III mantengono il proprio export.
 Le due modalità possono convivere nello stesso YAML, mantenendo reti, TG e zone
 separati. Le liste sopra 32 TG e le zone sopra 80 canali sono divise senza tagli.
 
+## Fusione con il codeplug aperto in RadioFoundry
+
+Dalla **0.6.0**, nel rapporto trovi **Unisci al codeplug esistente**:
+
+1. Salva il codeplug aperto in RadioFoundry e scegli la base **BIN nativa** oppure **YAML**.
+2. Seleziona e verifica le reti da aggiungere nel riquadro codeplug.
+3. Premi **Verifica fusione** per vedere base, aggiunte e totali.
+4. Scarica il codeplug unito o il pacchetto ZIP e aprilo in RadioFoundry.
+
+La base BIN produce un BIN unito conservando immagine, impostazioni, VFO e dati
+preesistenti; la base YAML produce un YAML unito conservando i dati del file.
+I nuovi contatti restano distinti per rete, i numeri/riferimenti vengono assegnati
+senza sostituire i record originali. Sistemi già presenti, riferimenti incoerenti
+e limiti superati bloccano la fusione. I nomi delle sole aggiunte vengono rinominati
+in caso di collisione. Il file base resta nel browser: non viene inviato al server
+o incorporato nel rapporto HTML. Per credenziali e database ID usa la base BIN.
+
+Dettagli e limiti: [Fusione dei codeplug](docs/CODEPLUG.md#fusione-con-un-codeplug-base-060).
+Il codec nativo integrato è RadioFoundry MIT, con [attribuzione e revisione](docs/THIRD_PARTY.md).
+
 ## Identificativi per rete e sito
 
 La versione 0.3.0 aggiunge il censimento di radio ID, TG e All Call: vista **ALL**

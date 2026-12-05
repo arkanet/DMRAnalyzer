@@ -1,0 +1,184 @@
+/* DMRAnalyzer merge adapter. RadioFoundry codecs are MIT, pinned in THIRD_PARTY.md. */
+import {CodeplugImage,TFTP_SIZE} from '@radiofoundry/codeplug/image.js';
+import {classify} from '@radiofoundry/codeplug/detect.js';
+import {decode,encode,empty,validate,numberAll} from '@radiofoundry/codeplug/model.js';
+import {identityKey} from '@radiofoundry/codeplug/channelmodes.js';
+import {importQdmr} from '@radiofoundry/codeplug/qdmr.js';
+import {parse,stringify,Tag} from '@radiofoundry/codeplug/yaml.js';
+
+const MAX_BYTES=32*1024*1024;
+const TABLES=['channels','contacts','rxLists','zones','systems','dtmfContacts','aprs'];
+const counts=m=>Object.fromEntries(TABLES.map(t=>[t,(m[t]||[]).length]));
+const scalar=v=>v instanceof Tag?v.value:v;
+const text=v=>String(scalar(v)??'');
+const copy=v=>JSON.parse(JSON.stringify(v));
+const problem=p=>({level:p.level,table:p.table,field:p.field,code:p.code});
+function fail(message){throw Error(message);}
+function readYaml(source){
+  const doc=parse(source);
+  if(!doc||typeof doc!=='object'||Array.isArray(doc))fail('La base YAML non è un codeplug.');
+  if(!['channels','contacts','zones','radioFoundry'].some(k=>k in doc))fail('Il file YAML non contiene tabelle di codeplug.');
+  checkDocument(doc);
+  const model=empty(),result=importQdmr(model,source);
+  const errors=validate(model).filter(p=>p.level==='error');
+  if(errors.length)fail('Codeplug YAML non valido: '+errors.map(p=>p.table+'/'+p.field+': '+p.code).join('; '));
+  return {doc,model,notes:result.notes};
+}
+function definitions(doc){
+  const out=[];
+  for(const key of ['radioIDs','contacts','groupLists','channels','zones','positioning']){
+    const rows=doc[key]||[];if(!Array.isArray(rows))fail('Tabella YAML non valida: '+key);
+    for(const row of rows){
+      const value=key==='contacts'||key==='channels'||key==='radioIDs'||key==='positioning'?Object.values(row||{})[0]:row;
+      if(!value||typeof value!=='object')fail('Record YAML non valido: '+key);
+      out.push({key,value});
+    }
+  }
+  const systems=doc.radioFoundry?.systems||[];
+  if(!Array.isArray(systems))fail('Tabella sistemi YAML non valida.');
+  systems.forEach(value=>out.push({key:'systems',value}));return out;
+}
+function checkDocument(doc){
+  const defs=definitions(doc),ids=new Map();
+  for(const {key,value} of defs){
+    const id=text(value.id);if(!id)fail('Record senza ID nella tabella '+key);
+    if(ids.has(id))fail('ID YAML duplicato: '+id);ids.set(id,key);
+  }
+  const ref=(value,kind,label)=>{
+    if(value==null||value instanceof Tag||text(value)==='')return;
+    if(ids.get(text(value))!==kind)fail('Riferimento YAML non risolto: '+label);
+  };
+  for(const {key,value:v} of defs){
+    if(key==='channels'){
+      for(const [field,kind] of [['contact','contacts'],['groupList','groupLists'],['radioId','radioIDs'],['aprs','positioning']])ref(v[field],kind,field);
+      ref(v.radioFoundry?.system,'systems','system');ref(v.radioFoundry?.fallback,'channels','fallback');
+    }
+    if(key==='groupLists'){
+      if(!Array.isArray(v.contacts||[])||(v.contacts||[]).length>32)fail('Lista RX oltre 32 membri o non valida.');
+      for(const r of v.contacts||[])ref(r,'contacts','groupList.contacts');
+    }
+    if(key==='zones')for(const side of ['A','B']){
+      if(!Array.isArray(v[side]||[])||(v[side]||[]).length>80)fail('Zona oltre 80 canali o non valida.');
+      for(const r of v[side]||[])ref(r,'channels','zone.'+side);
+    }
+    if(key==='positioning')ref(v.revert,'channels','revert');
+    if(key==='systems'){
+      ref(v.fallback,'channels','system.fallback');
+      if(v.type==='T3'&&((v.entries||[]).length>8||(v.entries||[]).filter(e=>e.control).length>4||(v.settings?.sites||[]).length>8))fail('Sistema Tier III oltre i limiti di canali, controlli o siti.');
+    }
+  }
+  ref(doc.settings?.defaultID,'radioIDs','settings.defaultID');
+}
+function inspect(base){
+  if(base.format==='yaml')return readYaml(base.text);
+  const image=CodeplugImage.from(base.bytes),found=classify(base.bytes);
+  if(!['openfw','blank'].includes(found.layout))fail('La base BIN non è nel formato nativo RadioFoundry. Salvala dal Codeplug Editor.');
+  const model=decode(image),errors=validate(model).filter(p=>p.level==='error');
+  if(errors.length)fail('La base BIN contiene errori: '+errors.map(p=>p.table+'/'+p.field+': '+p.code).join('; '));
+  const refs=[];
+  for(const c of [...model.channels,...model.vfo.filter(Boolean)])refs.push(c.contact,c.rxList,c.aprs,c.system,c.fallback);
+  for(const z of model.zones)refs.push(...z.channels);
+  for(const l of model.rxLists)refs.push(...l.contacts);
+  for(const system of model.systems)refs.push(system.fallback);
+  if(refs.some(r=>typeof r==='number'))fail('La base BIN contiene riferimenti pendenti: correggili e salva nuovamente in RadioFoundry.');
+  const canonical=encode(model).bytes;
+  if(canonical.length!==image.bytes.length||canonical.some((v,i)=>v!==image.bytes[i]))fail('La base BIN richiede una normalizzazione: aprila e salvala in RadioFoundry prima della fusione.');
+  return {model,notes:[]};
+}
+export function loadBase(filename,input){
+  const bytes=new Uint8Array(input);
+  if(!bytes.length||bytes.length>MAX_BYTES)fail('Codeplug base vuoto o oltre 32 MiB.');
+  const format=/\.ya?ml$/i.test(filename)?'yaml':/\.bin$/i.test(filename)?'bin':null;
+  if(!format)fail('Scegli una base .bin nativa RadioFoundry oppure .yaml/.yml.');
+  if(format==='bin'&&bytes.length<TFTP_SIZE)fail('Base BIN troppo corta per il formato RadioFoundry.');
+  const base={filename,format,...(format==='yaml'?{text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)}:{bytes:bytes.slice()})};
+  const loaded=inspect(base);return {...base,summary:counts(loaded.model),warnings:loaded.notes.map(n=>'Nota importatore base: '+n.code)};
+}
+function checkSystems(base,addition){
+  const identities=new Set((base.systems||[]).map(identityKey).filter(Boolean));
+  for(const s of addition.systems||[]){
+    const key=identityKey(s);
+    if(key&&identities.has(key))fail('Sistema già presente nella base: '+s.name+'. Deseleziona la rete dalle aggiunte; il sistema esistente non viene sovrascritto.');
+    if(key)identities.add(key);
+  }
+}
+function uniqueName(value,used,max=16){
+  const size=s=>new TextEncoder().encode(s).length;
+  const trim=(s,n)=>{let r=String(s);while(size(r)>n)r=Array.from(r).slice(0,-1).join('');return r;};
+  let candidate=trim(value,max),n=2;
+  while(used.has(candidate)){const suffix='~'+n++;candidate=trim(value,max-size(suffix))+suffix;}
+  used.add(candidate);return candidate;
+}
+function renameModels(base,addition){
+  const renamed=[];
+  for(const table of TABLES){
+    const used=new Set((base[table]||[]).map(r=>r.name));
+    for(const row of addition[table]||[]){
+      const original=row.name,next=uniqueName(original,used,table==='aprs'?8:16);
+      if(next!==original){row.name=next;renamed.push({table,from:original,to:next});}
+    }
+  }
+  return renamed;
+}
+function remapDocument(baseDoc,additionDoc){
+  const incoming=copy(additionDoc),old=definitions(baseDoc),added=definitions(incoming);
+  const used=new Set(),map=new Map();let number=1;
+  function collect(value){if(value&&typeof value==='object'){if(value.id!=null)used.add(text(value.id));Object.values(value).forEach(collect);}}
+  collect(baseDoc);
+  for(const d of added){let id;do{id='dmra_add_'+number++;}while(used.has(id));used.add(id);map.set(text(d.value.id),id);}
+  const arrays=new Set(['contacts','A','B']),singles=new Set(['id','contact','groupList','radioId','radioID','system','fallback','revert','aprs']);
+  function walk(value,key=''){
+    if(Array.isArray(value))return value.map(v=>v&&typeof v==='object'?walk(v):arrays.has(key)?map.get(text(v))??v:walk(v));
+    if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,walk(v,k)]));
+    return singles.has(key)?map.get(text(value))??value:value;
+  }
+  const next=walk(incoming),renamed=[];
+  for(const key of ['radioIDs','contacts','groupLists','channels','zones','positioning','systems']){
+    const usedNames=new Set(old.filter(d=>d.key===key).map(d=>text(d.value.name)));
+    for(const d of definitions(next).filter(d=>d.key===key)){
+      const original=text(d.value.name),name=uniqueName(original,usedNames,key==='positioning'?8:16);
+      if(name!==original){d.value.name=name;renamed.push({table:key,from:original,to:name});}
+    }
+  }
+  for(const key of ['radioIDs','contacts','groupLists','channels','zones','positioning'])if(next[key]?.length){baseDoc[key]??=[];baseDoc[key].push(...next[key]);}
+  if(next.radioFoundry?.systems?.length){baseDoc.radioFoundry??={};baseDoc.radioFoundry.systems??=[];baseDoc.radioFoundry.systems.push(...next.radioFoundry.systems);}
+  return {doc:baseDoc,renamed,remapped_ids:map.size};
+}
+function duplicateChannels(base,addition){
+  const signature=c=>[c.mode,c.kind||0,c.rxHz,c.txHz,c.colorCode,c.timeslot,c.contact?.id??0].join(':');
+  const have=new Set(base.channels.map(signature));return addition.channels.filter(c=>have.has(signature(c))).length;
+}
+export function merge(base,additionYaml){
+  // Re-read for every preview/download; never mutate the loaded base or its bytes.
+  const original=inspect(base),incoming=readYaml(additionYaml);
+  if(incoming.notes.length)fail('Le aggiunte contengono elementi non importabili: '+incoming.notes.map(n=>n.code).join(', '));
+  const before=counts(original.model),added=counts(incoming.model);
+  checkSystems(original.model,incoming.model);
+  const audit={format:base.format,before,added,after:null,renamed:[],warnings:[...base.warnings],remapped_ids:0};
+  const duplicates=duplicateChannels(original.model,incoming.model);
+  if(duplicates)audit.warnings.push(duplicates+' canali con parametri RX/TG già presenti: aggiunti separatamente, senza deduplicare reti diverse.');
+  if(base.format==='yaml'){
+    const combined=remapDocument(original.doc,incoming.doc);checkDocument(combined.doc);
+    const output=stringify(combined.doc),checked=readYaml(output);
+    audit.after=counts(checked.model);audit.renamed=combined.renamed;audit.remapped_ids=combined.remapped_ids;
+    audit.warnings.push(...checked.notes.map(n=>'Nota importatore YAML: '+n.code));
+    return {format:'yaml',filename:'DMRAnalyzer_Codeplug_unito.yaml',text:output,audit};
+  }
+  const target=original.model;
+  audit.renamed=renameModels(target,incoming.model);
+  for(const table of TABLES){
+    for(const row of incoming.model[table]||[]){row.number=null;if(table==='zones')delete row.slot;}
+    target[table].push(...incoming.model[table]);
+  }
+  // Existing general settings, VFO, modeSettings, ID database and image stay from
+  // the base. Incoming globals never replace those of the user's radio.
+  numberAll(target);
+  const problems=validate(target);const errors=problems.filter(p=>p.level==='error');
+  if(errors.length)fail('Fusione oltre i limiti o non valida: '+errors.map(p=>p.table+'/'+p.field+': '+p.code).join('; '));
+  const image=encode(target),roundtrip=decode(image);
+  audit.after=counts(roundtrip);
+  for(const table of TABLES)if(audit.after[table]!==before[table]+added[table])fail('Rilettura BIN incompleta: '+table+'. Nessun file generato.');
+  audit.validation=problems.map(problem);
+  if(problems.some(p=>p.level==='warning'))audit.warnings.push('Il codeplug unito contiene avvisi di validazione: consulta validation nel rapporto di fusione.');
+  return {format:'bin',filename:'DMRAnalyzer_Codeplug_unito.bin',bytes:image.bytes,audit};
+}

@@ -4,6 +4,7 @@ import argparse
 import io
 import json
 import pathlib
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +27,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dmranalyzer-browser-") as temp:
         out = args.output or pathlib.Path(temp)
         out.mkdir(parents=True, exist_ok=True)
+        reference=os.environ.get('RADIOFOUNDRY_ROOT',str(ROOT/'.compat/radiofoundry'))
+        subprocess.run(['node',str(ROOT/'scripts/merge_fixture.mjs'),reference,str(out)],check=True)
         server = subprocess.Popen([sys.executable, "-u", "-m", "dmranalyzer", "--no-browser", "--port", "0"], cwd=ROOT,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
@@ -38,6 +41,8 @@ def main():
                 browser = p.chromium.launch(headless=True, executable_path=executable, args=["--no-sandbox"])
                 page = browser.new_page(viewport={"width":1360,"height":1000}, accept_downloads=True)
                 errors = []
+                posts = []
+                page.on('request',lambda r: posts.append(r.url) if r.method=='POST' else None)
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(address)
                 page.screenshot(path=str(out / "upload-desktop.png"), full_page=True)
@@ -102,6 +107,52 @@ def main():
                     assert 'RadioFoundry_RX.yaml' in archive.namelist()
                     assert len(json.loads(archive.read('Network_Profile.json'))['networks'])==1
                     assert json.loads(archive.read('Network_Profile.json'))['selection'][0]['siteColorCodes']==[{'site':1,'colorCode':0}]
+                # Base files stay local. Preview and exports must preserve the
+                # existing channel and keep its TG separate from additions.
+                post_count=len(posts)
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.yaml'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                assert len(posts)==post_count
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text(),page.locator('#cp-merge-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#cp-merge-download').click()
+                downloaded.value.save_as(out/'Merged.yaml')
+                merged_text=(out/'Merged.yaml').read_text()
+                assert 'BASE_PRIVATE_MARKER_XYZ' in merged_text
+                assert 'Existing channel' in merged_text
+                assert page.evaluate('(s)=>DMRMerge.loadBase("merged.yaml",new TextEncoder().encode(s)).summary.channels',merged_text)==1+page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.channels.length')
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                assert 'BIN' in page.locator('#cp-base-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#cp-merge-download').click()
+                downloaded.value.save_as(out/'Merged.bin')
+                assert (out/'Merged.bin').read_bytes()[0x11000:0x11000+len(b'BASE_PRIVATE_MARKER_XYZ')]==b'BASE_PRIVATE_MARKER_XYZ'
+                with page.expect_download() as downloaded:page.locator('#cp-merge-bundle').click()
+                downloaded.value.save_as(out/'Merged.zip')
+                with zipfile.ZipFile(out/'Merged.zip') as archive:
+                    assert archive.testzip() is None
+                    assert archive.read('DMRAnalyzer_Codeplug_unito.bin')==(out/'Merged.bin').read_bytes()
+                    audit=json.loads(archive.read('Fusione.json'))
+                    assert audit['before']['channels']==1
+                    assert audit['after']['channels']==audit['before']['channels']+audit['added']['channels']
+                    assert 'BASE_PRIVATE_MARKER_XYZ' not in archive.read('Fusione.json').decode()
+                assert len(posts)==post_count
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Merge_offline.html')
+                assert 'BASE_PRIVATE_MARKER_XYZ' not in (out/'Merge_offline.html').read_text()
+                page.goto((out/'Merge_offline.html').resolve().as_uri())
+                assert page.locator('#cp-merge-download').is_disabled()
+                assert 'Nessun codeplug base' in page.locator('#cp-base-status').inner_text()
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.yaml'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                page.locator('#cp-base-clear').click()
+                assert page.locator('#cp-merge-download').is_disabled()
+                page.locator('#cp-base-file').set_input_files({'name':'bad.yaml','mimeType':'text/yaml','buffer':b'not: [valid'})
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base non caricata")')
+                assert page.locator('#cp-merge-download').is_disabled()
+                page.locator('#cp-base-clear').click()
                 page.screenshot(path=str(out / "report-desktop.png"), full_page=True)
                 downloads = [("[data-download='Rete.txt']","Rete.txt"),("[data-download='Siti.csv']","Siti.csv"),
                              ("[data-download='Neighbor.csv']","Neighbor.csv"),("[data-download='Canali.csv']","Canali.csv"),

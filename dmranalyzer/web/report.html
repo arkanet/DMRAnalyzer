@@ -14,6 +14,13 @@
 <div class="controls"><label class="check"><input type="checkbox" id="cp-provisional">Includi LCN candidati e frequenze previste, da verificare</label><label class="check"><input type="checkbox" id="cp-contacts">Includi anche i contatti radio privati rilevati</label><label class="check"><input type="checkbox" id="cp-monitor" checked>Segui tutti i TG della rete (solo Tier III)</label></div>
 <p class="form-note">RadioFoundry Tier III: massimo 8 sistemi, 4 controlli e 8 canali per sistema; 32 TG per lista. Nessun troncamento automatico. I campi K/PSN, Radio ID proprio e RoIP richiedono dati dell’operatore. Un Key ID voce non è una chiave di registrazione.</p>
 <div class="controls"><button id="cp-preview">Verifica selezione</button><button id="cp-profile">Profili selezionati JSON</button><button id="cp-yaml" class="primary" aria-describedby="cp-export-help">Codeplug RadioFoundry YAML</button><button id="cp-bundle">Pacchetto codeplug ZIP</button></div><p id="cp-export-help" class="form-note" aria-live="polite"></p><div id="cp-status" aria-live="polite"></div></section>
+<section class="panel" id="merge-panel"><h2>Unisci al codeplug esistente</h2>
+<p class="dim">Salva il codeplug aperto in RadioFoundry e scegli la base: BIN nativo per conservare l'immagine, oppure YAML. Le reti selezionate sopra verranno aggiunte con i propri riferimenti.</p>
+<label class="field" for="cp-base-file"><span>Codeplug base · BIN / YAML · massimo 32 MiB</span><input id="cp-base-file" type="file" accept=".bin,.yaml,.yml"></label>
+<div class="controls"><button id="cp-base-clear">Rimuovi base</button><button id="cp-merge-preview" disabled>Verifica fusione</button><button id="cp-merge-download" class="primary" disabled>Scarica codeplug unito</button><button id="cp-merge-bundle" disabled>Pacchetto fusione ZIP</button></div>
+<p id="cp-base-status" class="form-note" aria-live="polite">Nessun codeplug base caricato.</p>
+<p class="form-note">La base viene letta soltanto nel browser: non viene inviata al server né salvata nell'HTML/JSON del rapporto. Ricaricala dopo la riapertura. Le impostazioni della radio restano quelle della base; sistemi già presenti e limiti superati bloccano la fusione.</p>
+<div id="cp-merge-status" aria-live="polite"></div></section>
 <section class="panel" id="census-panel"><h2>Radio ID, talkgroup e All Call</h2>
 <p class="dim">ALL mostra un identificativo per rete, con i siti in cui compare. Le osservazioni contano righe o messaggi, non chiamate. Le destinazioni di tipo incerto restano separate dai TG.</p>
 <div class="controls"><label for="identifier-site">Vista:</label><select id="identifier-site"><option value="all">ALL · Tutti i siti</option></select><label for="identifier-kind">Tipo:</label><select id="identifier-kind"><option value="all">Tutti</option><option value="radio">Radio ID</option><option value="talkgroup">Talkgroup e All Call</option><option value="all_call">Solo All Call</option><option value="destination">Destinazioni da classificare</option></select><label for="identifier-search">Cerca:</label><input id="identifier-search" type="search" placeholder="ID, esadecimale o etichetta"></div>
@@ -26,5 +33,6 @@
 <footer class="foot"><div id="version"></div><div id="hash"></div>Pagina autonoma: funziona offline e non usa servizi esterni.</footer>
 </main><script type="application/json" id="codeplug-state">{}</script><script>const REPORT = /*REPORT_DATA*/null;
 /*CODEPLUG_JS*/
+/*MERGE_JS*/
 /*REPORT_JS*/
 </script></body></html>

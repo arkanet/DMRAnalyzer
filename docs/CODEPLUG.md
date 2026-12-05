@@ -257,3 +257,75 @@ uplink o autorizzazioni. Non vengono aggiunte credenziali o radio ID propri.
 riporta `mode: conventional`, portanti, canali generati, CC, slot e sorgenti.
 Gli identificatori di contatti/liste/canali/zone includono la chiave della rete:
 TG uguali su reti diverse restano separati. Le scelte sopravvivono all'HTML offline.
+
+## Fusione con un codeplug base (0.6.0)
+
+Il riquadro **Unisci al codeplug esistente** aggiunge il codeplug generato dalle
+reti selezionate alla base salvata da RadioFoundry. Il caricamento accetta
+`.bin` nativi e `.yaml`/`.yml`, fino a 32 MiB. Il file è elaborato localmente
+nel browser, compreso quando il rapporto viene riaperto offline.
+
+### Base BIN
+
+È il formato preferibile per conservare i dati nativi. Si decodifica l'immagine,
+si aggiungono soltanto i record generati e si assegnano alle nuove voci numeri
+liberi. Impostazioni generali, VFO, impostazioni dei modi, credenziali, record
+preesistenti, database ID e byte non interpretati rimangono dalla base.
+Il risultato è `DMRAnalyzer_Codeplug_unito.bin`; non viene convertito in YAML,
+che non rappresenterebbe tutti questi dati. Il codec RadioFoundry viene usato
+alla revisione indicata in [THIRD_PARTY.md](THIRD_PARTY.md), con licenza MIT
+inclusa anche nel rapporto HTML autonomo.
+
+Prima di procedere si controllano formato, riferimenti e round trip senza modifiche.
+Una base che richiede normalizzazione viene rifiutata con l'indicazione di aprirla
+e salvarla nuovamente in RadioFoundry. Non si convertono firmware o codeplug stock.
+I riferimenti pendenti vengono rifiutati per evitare che un numero libero appena
+assegnato cambi il significato di un riferimento preesistente.
+
+### Base YAML
+
+Si conservano impostazioni, radio ID, voci, tag e campi del documento di partenza.
+Si cambiano gli ID delle sole aggiunte e si rimappano contatti, liste, canali,
+zone e sistemi. Il risultato è `DMRAnalyzer_Codeplug_unito.yaml`. I commenti e
+la formattazione possono cambiare; il parser segue il sottoinsieme YAML qdmr
+supportato da RadioFoundry, senza alias/ancore o documenti multipli.
+
+Restano i limiti del formato e dell'importatore RadioFoundry: dati non presenti
+nel YAML di partenza, come alcune impostazioni native, credenziali e database ID,
+non possono essere ricostruiti. Per conservarli usa il BIN. Eventuali note
+sull'importazione dei campi vengono mostrate nel rapporto di fusione; i campi
+non interpretati vengono comunque mantenuti nel documento YAML unito.
+
+### Conflitti e verifica
+
+- Nessun TG/contatto viene unificato soltanto in base al numero: può appartenere
+  a una rete diversa. Le aggiunte mantengono riferimenti distinti.
+- Record già presenti vengono conservati. I nomi delle nuove voci in conflitto
+  ricevono un suffisso `~2`, `~3` ecc., senza cambiare quelli della base.
+- Canali con parametri RX/TG già presenti vengono segnalati ma mantenuti separati;
+  per non aggiungere di nuovo una rete, deselezionala nella selezione delle aggiunte.
+- Un sistema con la stessa identità già presente blocca la fusione. Questa versione
+  aggiunge sistemi nuovi; non aggiorna automaticamente le mappe di sistemi esistenti.
+- Limiti e riferimenti sono verificati sul totale base + aggiunte. Nessuna tabella,
+  lista o zona viene troncata per far entrare il file.
+- I canali aggiunti sono RX-only; lo stato RX/TX dei canali preesistenti resta quello
+  della base. Le impostazioni della radio e il suo ID non vengono presi dai log.
+
+**Verifica fusione** mostra i conteggi della base, delle aggiunte e del risultato,
+le rinomine e gli avvisi. **Pacchetto fusione ZIP** contiene il file unito,
+`Fusione.json`, `Reti_aggiunte.json` e `LEGGIMI.txt`. La diagnostica non include
+le credenziali della base. L'originale non viene modificato e non si scrive sulla
+radio: apri il risultato in RadioFoundry con **Open File** per controllarlo.
+
+La base caricata non viene salvata in JSON, nel rapporto HTML o nel suo ZIP.
+Dopo una riapertura devi sceglierla di nuovo. Il pacchetto di fusione, invece,
+contiene il codeplug unito e quindi i dati preesistenti che hai scelto di conservarvi.
+
+### Ricostruzione e test di sviluppo
+
+Il runtime è già distribuito e non richiede Node/npm all'utente finale. Per
+ricostruirlo usa `python scripts/build_merge_runtime.py /path/to/RadioFoundry`
+con il checkout alla revisione fissata. La CI verifica che il bundle ricostruito
+sia identico a quello incluso. I test di fusione si eseguono con
+`RADIOFOUNDRY_ROOT=/path/to/RadioFoundry node --test tests/merge.test.cjs`.
+Tutte le basi e le credenziali nei test sono sintetiche.

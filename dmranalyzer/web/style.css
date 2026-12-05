@@ -10,3 +10,5 @@ h1,h2,.notice,.metric{overflow-wrap:anywhere}.metrics{grid-template-columns:repe
 .cp-channel-list .cp-rx{width:11rem}.cp-evidence{display:block;font-size:11px;white-space:normal;max-width:12rem}
 
 button.cp-unavailable:disabled{cursor:not-allowed}.cp-support-note{border-left:3px solid var(--r);padding-left:12px;white-space:normal}
+
+#cp-base-file{width:100%;max-width:100%;min-width:0}

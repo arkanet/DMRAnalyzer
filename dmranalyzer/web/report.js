@@ -179,7 +179,7 @@ function crc32(bytes){let c=0xFFFFFFFF;for(const b of bytes)c=zipTable[(c^b)&255
 function zip(entries){
   const enc=new TextEncoder(),locals=[],centrals=[];let offset=0,centralSize=0;
   for(const [name,text] of Object.entries(entries)){
-    const filename=enc.encode(name),data=enc.encode(text),crc=crc32(data),local=new Uint8Array(30+filename.length),v=new DataView(local.buffer);
+    const filename=enc.encode(name),data=text instanceof Uint8Array?text:enc.encode(text),crc=crc32(data),local=new Uint8Array(30+filename.length),v=new DataView(local.buffer);
     v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x0800,true);v.setUint16(12,33,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,filename.length,true);local.set(filename,30);
     const central=new Uint8Array(46+filename.length),c=new DataView(central.buffer);c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,33,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,filename.length,true);c.setUint32(42,offset,true);central.set(filename,46);
     locals.push(local,data);centrals.push(central);offset+=local.length+data.length;centralSize+=central.length;
@@ -204,6 +204,7 @@ if(location.protocol==='file:')$('new-analysis').hidden=true;
 selectNetwork();
 
 const CP=JSON.parse(FILES['Network_Profile.json']);
+let codeplugBase=null,baseLoading=false,baseGeneration=0;
 function configureCodeplug(){
   $('codeplug-networks').replaceChildren(...CP.networks.map((p,i)=>{
     const support=DMRCodeplug.targetSupport(p);
@@ -306,6 +307,7 @@ function updateCodeplugTarget(){
   const help=!selected.length?'Seleziona almeno una rete.':unsupported.length?unsupported.map(p=>p.key+': '+DMRCodeplug.targetSupport(p).reason).join(' '):selected.map(p=>DMRCodeplug.targetSupport(p).mode==='conventional'?p.key+': '+DMRCodeplug.targetSupport(p).reason:p.key+': export Tier III.').join(' ')+' Verifica RX, CC, slot e limiti prima di scaricare il YAML.';
   button.title=help;$('cp-export-help').textContent=help;
   $('cp-bundle').textContent=unsupported.length?'Pacchetto profili ZIP':'Pacchetto codeplug ZIP';
+  updateMergeAvailability();
 }
 function checkCodeplug(){
   const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
@@ -327,7 +329,7 @@ $('cp-bundle').onclick=()=>{
 };
 configureCodeplug();
 function rememberCodeplug(){
-  const state={};document.querySelectorAll('#codeplug-panel input[id],#codeplug-panel select[id]').forEach(c=>{state[c.id]=c.type==='checkbox'?c.checked:c.value;});
+  const state={};document.querySelectorAll('#codeplug-panel input[id],#codeplug-panel select[id]').forEach(c=>{if(c.type==='file')return;state[c.id]=c.type==='checkbox'?c.checked:c.value;});
   if($('codeplug-state'))$('codeplug-state').textContent=JSON.stringify(state).replaceAll('<','\\u003c');
 }
 function restoreCodeplug(){
@@ -340,3 +342,57 @@ function restoreCodeplug(){
 }
 restoreCodeplug();
 updateCodeplugTarget();
+
+function updateMergeAvailability(){
+  const active=!!codeplugBase&&!baseLoading&&Array.from(document.querySelectorAll('.cp-net:checked')).length>0;
+  for(const id of ['cp-merge-preview','cp-merge-download','cp-merge-bundle']){$(id).disabled=!active;$(id).classList.toggle('cp-unavailable',!active);}
+}
+function clearCodeplugBase(){
+  baseGeneration++;codeplugBase=null;baseLoading=false;$('cp-base-file').value='';
+  $('cp-base-status').textContent='Nessun codeplug base caricato. La base non viene conservata nei rapporti salvati.';
+  $('cp-merge-status').replaceChildren();updateMergeAvailability();
+}
+$('cp-base-file').onchange=async()=>{
+  const generation=++baseGeneration,file=$('cp-base-file').files[0];codeplugBase=null;
+  $('cp-merge-status').replaceChildren();baseLoading=true;updateMergeAvailability();
+  if(!file){clearCodeplugBase();return;}
+  $('cp-base-status').textContent='Lettura locale del codeplug base…';
+  try{
+    if(file.size>32*1024*1024)throw Error('La base supera 32 MiB.');
+    const bytes=await file.arrayBuffer();if(generation!==baseGeneration)return;
+    codeplugBase=DMRMerge.loadBase(file.name,bytes);
+    $('cp-base-status').textContent=file.name+' · '+codeplugBase.format.toUpperCase()+' · '+codeplugBase.summary.channels+' canali · '+codeplugBase.summary.contacts+' contatti · '+codeplugBase.summary.zones+' zone · '+codeplugBase.summary.systems+' sistemi. Base pronta per la fusione.';
+  }catch(e){if(generation===baseGeneration)$('cp-base-status').textContent='Base non caricata: '+e.message;}
+  finally{if(generation===baseGeneration){baseLoading=false;updateMergeAvailability();}}
+};
+$('cp-base-clear').onclick=clearCodeplugBase;
+function previewCodeplugMerge(){
+  const area=$('cp-merge-status');area.replaceChildren();
+  try{
+    if(!codeplugBase||baseLoading)throw Error('Carica il codeplug base.');
+    const additions=checkCodeplug();if(!additions.ready)throw Error('Completa la selezione delle reti: consulta gli errori nel riquadro codeplug.');
+    const result=DMRMerge.merge(codeplugBase,additions.yaml),audit=result.audit;
+    const labels={channels:'Canali',contacts:'Contatti',rxLists:'Liste RX',zones:'Zone',systems:'Sistemi',dtmfContacts:'Contatti DTMF',aprs:'APRS'};
+    const container=node('div',undefined,{className:'scroll'});container.append(table(['Tabella','Base','Aggiunti','Totale'],Object.entries(labels).map(([key,label])=>[label,audit.before[key],audit.added[key],audit.after[key]])));
+    area.append(node('h3','Codeplug unito pronto · '+result.format.toUpperCase()),container);
+    area.append(node('p','Impostazioni della radio conservate dalla base. Nessun contatto viene unificato soltanto perché ha lo stesso ID numerico.'));
+    audit.renamed.forEach(r=>area.append(node('p',r.table+': '+r.from+' → '+r.to,{className:'form-note'})));
+    audit.warnings.forEach(w=>area.append(node('p',w,{className:'form-note'})));
+    limitRecords(area,audit.renamed.length+audit.warnings.length+1);return result;
+  }catch(e){area.append(node('p','Fusione non disponibile: '+e.message,{className:'error'}));return null;}
+}
+$('cp-merge-preview').onclick=previewCodeplugMerge;
+$('cp-merge-download').onclick=()=>{
+  const result=previewCodeplugMerge();if(result)download(result.filename,[result.bytes||result.text],result.format==='bin'?'application/octet-stream':'text/yaml;charset=utf-8');
+};
+$('cp-merge-bundle').onclick=()=>{
+  const result=previewCodeplugMerge();if(!result)return;
+  const entries={[result.filename]:result.bytes||result.text,'Fusione.json':JSON.stringify(result.audit,null,2),
+    'Reti_aggiunte.json':JSON.stringify(selectedProfiles(),null,2),
+    'LEGGIMI.txt':'Apri '+result.filename+' in RadioFoundry con Open File. Contiene la base e le aggiunte selezionate.\nConserva una copia del codeplug originale. Le nuove reti sono RX-only; le impostazioni dei canali preesistenti restano quelle della base.\nLa base BIN conserva l’immagine nativa; la base YAML mantiene i dati del file, nei limiti del formato e dell’importatore RadioFoundry.\nFusione.json riepiloga conteggi, rinomine e avvisi senza esportare credenziali.\n'};
+  download('DMRAnalyzer_Fusione.zip',zip(entries),'application/zip');
+};
+clearCodeplugBase();
+
+$('codeplug-panel').addEventListener('input',()=>{$('cp-merge-status').replaceChildren();});
+$('codeplug-panel').addEventListener('change',()=>{$('cp-merge-status').replaceChildren();});
