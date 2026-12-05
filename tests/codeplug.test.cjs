@@ -97,3 +97,56 @@ test('CC edits stay in their network and never mutate received profile data',()=
   const r=CP.assemble({networks:[a,b]},[{key:a.key,siteColorCodes:[{site:1,colorCode:0}]},{key:b.key}],{});
   assert.equal(r.ready,true);assert.equal(r.document.radioFoundry.systems[0].entries[0].cc,0);assert.equal(r.document.radioFoundry.systems[1].entries[0].cc,1);assert.deepEqual(a,before);
 });
+
+test('stable row edits correct LCN/RX, preserve CC inheritance and original evidence',()=>{
+  const n=network(),before=structuredClone(n);
+  n.traffic_channels=[{site:1,channel:100,freq_mhz:null}];
+  const original=structuredClone(n),rows=CP.channelRows(n);
+  const r=CP.assemble({networks:[n]},[{key:n.key,sites:[1],channelEdits:[
+    {id:'master:1',enabled:true,channel:20,rxHz:420200000,colorCode:0},
+    {id:rows.find(r=>!r.control).id,enabled:true,channel:101,rxHz:421000000}
+  ]}],{allowProvisional:true});
+  assert.equal(r.ready,true,r.errors.join('\n'));
+  assert.deepEqual(r.audit[0].entries.map(e=>[e.channel,e.rx,e.cc]),[[20,420200000,0],[101,421000000,0]]);
+  assert.equal(r.audit[0].corrections.length,2);assert.equal(r.audit[0].corrections[0].original.channel,before.sites[0].channel);
+  assert.deepEqual(n,original);
+});
+test('unknown master can be completed and selected while individual traffic rows can be excluded',()=>{
+  const n=network();n.sites[0].channel=null;n.sites[0].freq_hz=null;n.sites[0].channel_status='unknown';
+  n.traffic_channels=[{site:1,channel:100,freq_mhz:null}];
+  const rows=CP.channelRows(n),traffic=rows.find(r=>!r.control);
+  const choice={key:n.key,sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:22,rxHz:421500000},{id:traffic.id,enabled:false,channel:null,rxHz:null,colorCode:99}]};
+  const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});
+  assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.audit[0].entries.length,1);
+  assert.equal(r.audit[0].omitted[0].reason,'riga deselezionata');
+  choice.channelEdits[1].enabled=true;assert.equal(CP.assemble({networks:[n]},[choice],{allowProvisional:true}).ready,false);
+});
+test('row edits reject malformed, duplicate, foreign and off-grid channels',()=>{
+  const n=network();
+  for(const rows of [
+    [{id:'master:1',enabled:true,channel:0,rxHz:420100000}],
+    [{id:'master:1',enabled:true,channel:1.5,rxHz:420100000}],
+    [{id:'master:1',enabled:true,channel:10,rxHz:420100001}],
+    [{id:'master:2',enabled:true,channel:10,rxHz:420100000}],
+    [{id:'missing',enabled:true,channel:10,rxHz:420100000}],
+    [{id:'master:1',enabled:true},{id:'master:1',enabled:false}]
+  ])assert.equal(CP.assemble({networks:[n]},[{key:n.key,sites:[1],channelEdits:rows}],{allowProvisional:true}).ready,false);
+});
+test('PAR 00/01/10/11 stays distinct from the radio category A/B',()=>{
+  const n=network(),before=structuredClone(n);
+  for(const [par,ready,category] of [[0,false,null],[1,true,'a'],[2,true,'b'],[3,true,'a']]){
+    const r=CP.assemble({networks:[n]},[{key:n.key,par}],{});
+    assert.equal(r.ready,ready,r.errors.join('\n'));assert.equal(r.audit[0].par.override,par);
+    if(ready)assert.equal(r.document.radioFoundry.systems[0].settings.category,category);
+  }
+  assert.equal(CP.assemble({networks:[n]},[{key:n.key,par:1,category:'b'}],{}).ready,false);
+  assert.equal(CP.assemble({networks:[n]},[{key:n.key,par:4}],{}).ready,false);assert.deepEqual(n,before);
+});
+test('editable non-Tier-III rows do not turn Capacity Plus into a Tier III export',()=>{
+  const n=network();n.key='CAPACITY_PLUS:FILE-test';n.model='CAPACITY_PLUS';n.verified_topology=false;
+  n.sites[0].channel=null;n.traffic_channels=[{site:1,channel:1,freq_mhz:null}];
+  assert.equal(CP.channelRows(n).find(r=>!r.control).rxHz,null);
+  const choice={key:n.key,sites:[1],channelEdits:[{id:'master:1',enabled:true,channel:5,rxHz:421700000}]};
+  const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,false);assert.equal(r.yaml,null);
+  assert.ok(r.errors.some(e=>e.includes('Tier III verificata')));
+});

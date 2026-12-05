@@ -19,6 +19,22 @@ globalThis.DMRCodeplug=(()=>{
       return pad+k+':'+(v&&typeof v==='object'?'\n'+yaml(v,indent+2):' '+scalar(v));
     }).join('\n');
   }
+  // Stable keys refer to acquired rows, never to their editable LCN/RX values.
+  function channelRows(p){
+    const rows=[];
+    for(const s of p.sites){
+      rows.push({id:'master:'+s.site,site:s.site,control:true,channel:s.channel??null,rxHz:s.freq_hz??null,cc:s.cc??null,tag:s.tag,channel_status:s.channel_status});
+      const seen=new Set();
+      for(const t of p.traffic_channels||[]){
+        if(t.site!==s.site)continue;
+        const rx=hz(t.freq_mhz),key=t.channel+':'+rx;
+        if(seen.has(key)||(t.channel===s.channel&&rx===s.freq_hz))continue;
+        seen.add(key);
+        rows.push({id:'traffic:'+s.site+':'+key,site:s.site,control:false,channel:t.channel??null,rxHz:rx,cc:t.cc??t.color_code??null,tag:t.tag});
+      }
+    }
+    return rows;
+  }
   function assemble(profile,selections,options={}){
     const errors=[],warnings=[],audit=[];
     const doc={version:'0.15.1',settings:{},radioIDs:[],contacts:[],groupLists:[],channels:[],zones:[],radioFoundry:{systems:[]}};
@@ -36,16 +52,32 @@ globalThis.DMRCodeplug=(()=>{
       const sites=p.sites.filter(s=>wanted.has(s.site));
       if(!sites.length||sites.length!==wanted.size)localErrors.push('Selezione dei siti vuota o non valida.');
       if(sites.length>LIMITS.sites)localErrors.push('La whitelist RadioFoundry ammette al massimo 8 siti.');
+      const acquiredRows=channelRows(p),edits=new Map();
+      for(const e of choice.channelEdits||[]){
+        const original=acquiredRows.find(r=>r.id===e.id);
+        if(!original||!wanted.has(original.site)||edits.has(e.id)||typeof e.enabled!=='boolean'){
+          localErrors.push('Modifica di canale duplicata, sconosciuta o fuori dai siti selezionati.');continue;
+        }
+        if(Object.keys(e).some(k=>!['id','enabled','channel','rxHz','colorCode'].includes(k)))localErrors.push('Campo di modifica canale non riconosciuto.');
+        edits.set(e.id,e);
+      }
+      const resolvedRows=acquiredRows.filter(r=>wanted.has(r.site)).map(original=>{
+        const edit=edits.get(original.id)||{};
+        return {...original,...edit,original,manual:('channel' in edit&&edit.channel!==original.channel)||('rxHz' in edit&&edit.rxHz!==original.rxHz)};
+      });
+      const manualPar=choice.par!==undefined&&choice.par!==null&&choice.par!=='auto';
+      if(manualPar&&(!Number.isInteger(choice.par)||choice.par<0||choice.par>3))localErrors.push('PAR non valido: usa 00, 01, 10 o 11.');
+      if(manualPar)localWarnings.push('PAR '+Number(choice.par).toString(2).padStart(2,'0')+' impostato manualmente: i valori acquisiti restano nelle evidenze; la rete via radio non viene modificata.');
       let allowed=new Set(['a','b']);
       for(const s of sites){
-        const pars=s.access||[];
+        const pars=manualPar?[{par:choice.par}]:(s.access||[]);
         let siteAllowed=new Set(['a','b']);
         pars.forEach(a=>{siteAllowed=new Set([...siteAllowed].filter(c=>a.par&(c==='a'?1:2)));});
         if(pars.length)allowed=new Set([...allowed].filter(c=>siteAllowed.has(c)));
       }
       const category=choice.category&&choice.category!=='auto'?choice.category:([...allowed][0]||'a');
       if(!allowed.has(category))localErrors.push('Categoria A/B incompatibile con i PAR dei siti selezionati.');
-      if(!sites.some(s=>(s.access||[]).length))localWarnings.push('PAR assente: categoria '+category.toUpperCase()+' scelta per il profilo RX, da verificare.');
+      if(!manualPar&&!sites.some(s=>(s.access||[]).length))localWarnings.push('PAR assente: categoria '+category.toUpperCase()+' scelta per il profilo RX, da verificare.');
       const overrides=choice.colorCode;
       const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
       const siteCC=new Map(),channelCC=new Map();
@@ -80,19 +112,30 @@ globalThis.DMRCodeplug=(()=>{
         if(old&&(old.rx!==rx||old.cc!==cc)){localErrors.push('LCN '+channel+' riutilizzato con frequenza/CC diversi: seleziona un sottoinsieme coerente di siti.');return;}
         table.set(channel,{channel,rx,cc,control:control||old?.control||false,origins:[...(old?.origins||[]),origin],color_code_sources:[...(old?.color_code_sources||[]),{origin,source,cc}]});
       }
-      for(const s of sites){
-        const provisional=s.tag!=='R'||s.channel_status==='candidate';
-        if(provisional&&!options.allowProvisional){localErrors.push('Site '+s.site+': frequenza o LCN candidato. Verifica e abilita i dati provvisori per includerlo.');continue;}
-        if(provisional)localWarnings.push('Site '+s.site+': mappa provvisoria accettata esplicitamente.');
-        if(!(Number(s.aloha_fids?.['0'])>=3))localWarnings.push('Site '+s.site+': ALOHA FID0 non confermato; RadioFoundry potrebbe non riconoscere il controllo vendor.');
-        add(s.channel,s.freq_hz,ccOf(s,s.channel,s.freq_hz),true,'controllo Site '+s.site);
-      }
-      for(const t of p.traffic_channels){
-        if(!wanted.has(t.site))continue;
-        if(!options.allowProvisional){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza prevista/non correlata'});continue;}
-        const s=sites.find(s=>s.site===t.site),rx=hz(t.freq_mhz);
-        if(!rx){omitted.push({site:t.site,lcn:t.channel,reason:'frequenza non determinata'});continue;}
-        add(t.channel,rx,ccOf(s,t.channel,rx,t.cc??t.color_code),false,'traffico Site '+t.site);
+      const corrections=[];
+      for(const row of resolvedRows){
+        const s=sites.find(s=>s.site===row.site),origin=(row.control?'controllo':'traffico')+' Site '+row.site;
+        if(row.enabled===false){omitted.push({site:row.site,lcn:row.channel,row_id:row.id,reason:'riga deselezionata'});continue;}
+        const provisional=row.manual||row.tag!=='R'||row.channel_status==='candidate';
+        if((row.control&&provisional||!row.control)&&!options.allowProvisional){
+          if(row.control)localErrors.push('Site '+s.site+': frequenza o LCN candidato/manuale. Verifica e abilita i dati provvisori per includerlo.');
+          else omitted.push({site:row.site,lcn:row.channel,reason:'frequenza prevista/non correlata'});
+          continue;
+        }
+        if(provisional)localWarnings.push(origin+': mappa provvisoria/manuale accettata esplicitamente.');
+        if(row.control&&!(Number(s.aloha_fids?.['0'])>=3))localWarnings.push('Site '+s.site+': ALOHA FID0 non confermato; RadioFoundry potrebbe non riconoscere il controllo vendor.');
+        let resolved=ccOf(s,row.original.channel,row.original.rxHz,row.control?undefined:row.original.cc);
+        if(Object.hasOwn(edits.get(row.id)||{},'colorCode'))resolved={cc:row.colorCode,source:row.control?'manual_master':'manual_lcn'};
+        else if(!row.control){
+          // A payload without its own CC inherits its site's edited master.
+          const master=resolvedRows.find(r=>r.control&&r.site===row.site);
+          if(!validCC(row.original.cc)&&!channelCC.has(s.site+':'+row.original.channel+':'+row.original.rxHz)&&master&&Object.hasOwn(edits.get(master.id)||{},'colorCode'))resolved={cc:master.colorCode,source:'manual_master'};
+        }
+        if(row.manual||Object.hasOwn(edits.get(row.id)||{},'colorCode'))corrections.push({row_id:row.id,site:row.site,original:row.original,selected:{channel:row.channel,rxHz:row.rxHz,colorCode:resolved.cc},source:'manual'});
+        // Missing traffic used to be silently omitted. Explicitly selected rows
+        // must instead be completed before a target YAML is produced.
+        if(!row.rxHz&&!row.control&&!edits.has(row.id)){omitted.push({site:row.site,lcn:row.channel,reason:'frequenza non determinata'});continue;}
+        add(row.channel,row.rxHz,resolved,row.control,origin);
       }
       const entries=[...table.values()].sort((a,b)=>Number(b.control)-Number(a.control)||a.channel-b.channel);
       if(!entries.some(e=>e.control))localErrors.push('Nessun controllo valido.');
@@ -134,11 +177,11 @@ globalThis.DMRCodeplug=(()=>{
         registerTalkgroups:false,learnSystem:false,acceptAls:false,acceptKill:false,acceptStun:false,noRoaming:false,ipGateway:false,planBaseHz:0,planSplitHz:0,sites:sites.map(s=>s.site)},
         entries:entries.map(e=>({control:e.control,chan:e.channel,rxHz:freq(e.rx),txHz:0,cc:e.cc}))});
       localWarnings.push('Solo ascolto: registrazione/TX e RoIP disabilitati; K/PSN e frequenze TX restano dati da fornire. Il TX base uguale a RX è soltanto un segnaposto RX-only.');
-      audit.push({network:p.key,sites:sites.map(s=>s.site),category,entries,omitted,contacts:tg.length+radios.length,group_lists:Math.ceil(references.length/32),errors:localErrors,warnings:localWarnings});
+      audit.push({network:p.key,sites:sites.map(s=>s.site),category,par:{source:manualPar?'manual':'observed',override:manualPar?choice.par:null,observations:sites.map(s=>({site:s.site,access:s.access||[]}))},corrections,entries,omitted,contacts:tg.length+radios.length,group_lists:Math.ceil(references.length/32),errors:localErrors,warnings:localWarnings});
       errors.push(...localErrors.map(s=>p.key+': '+s));warnings.push(...localWarnings.map(s=>p.key+': '+s));
     }
     for(const [key,limit,label] of [['contacts',LIMITS.contacts,'contatti'],['groupLists',LIMITS.groupLists,'liste TG'],['channels',LIMITS.channels,'canali'],['zones',LIMITS.zones,'zone']])if(doc[key].length>limit)errors.push('Limite RadioFoundry '+label+': '+doc[key].length+' > '+limit+'. Nessun troncamento automatico.');
     return {ready:!errors.length,errors,warnings,audit,document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
   }
-  return {assemble,yaml,LIMITS};
+  return {assemble,yaml,LIMITS,channelRows};
 })();

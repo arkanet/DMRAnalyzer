@@ -144,3 +144,42 @@ limitata. Le intestazioni delle tabelle rimangono visibili durante lo scorriment
 la tastiera può dare il focus al contenitore. I record non vengono eliminati e
 gli export restano completi. Filtrando a 20 record o meno, l'altezza torna libera.
 La paginazione del censimento rimane disponibile; la stampa espande i contenitori.
+
+## Correzioni LCN/RX, selezione per riga e PAR (0.4.2)
+
+Ogni riga, controllo o traffico, espone LCN, RX in MHz e CC modificabili.
+Il valore acquisito e il tag originale rimangono visibili sotto i campi LCN/RX.
+Un dato sconosciuto è un campo vuoto da completare, non una riga disabilitata.
+La casella di ogni riga decide se includerla; quella master seleziona/deseleziona
+anche il traffico del sito, che può poi essere scelto individualmente.
+Le righe selezionate con dati mancanti bloccano il YAML quando si includono i dati
+provvisori; senza questa opzione il traffico provvisorio resta escluso con avviso.
+
+La selezione JSON aggiunge `channelEdits`: chiave `id` stabile della riga acquisita,
+`enabled`, `channel`, `rxHz` e, se modificato, `colorCode`. La chiave continua a
+identificare la stessa riga dopo una correzione di LCN o frequenza. I siti della
+selezione sono quelli con almeno una riga inclusa. I valori originali nei profili
+non vengono sostituiti; `Verifica.json` conserva le correzioni manuali applicate.
+Gli overlay CC precedenti rimangono supportati. Le correzioni di LCN/RX richiedono
+l'accettazione esplicita dei dati provvisori per l'export RadioFoundry.
+
+**PAR rete** è distinto da **Categoria radio**:
+
+| PAR | Categorie ammesse |
+| --- | --- |
+| 00 | Nessuna A/B: impedisce il YAML RadioFoundry |
+| 01 | A |
+| 10 | B |
+| 11 | A e B; il codeplug della radio ne sceglie una |
+
+Il valore iniziale usa le osservazioni acquisite per ogni sito. Un PAR manuale
+è conservato in `selection.par` (0..3, null per acquisito) ed è una supposizione
+dell'operatore, accompagnata da avviso. Non modifica il PAR trasmesso dalla rete
+né le osservazioni originali. Nel YAML la categoria rimane sempre `a` oppure `b`.
+La verifica riporta sia l'override sia le osservazioni per sito.
+
+Anche Capacity Plus/Connect Plus permettono di completare e selezionare le righe
+nel profilo JSON. Le modifiche non cambiano la famiglia di protocollo acquisita:
+il target RadioFoundry Tier III continua a rifiutarle come sistemi Tier III.
+LCN/RX/CC, caselle e selettori PAR/categoria sopravvivono al salvataggio del
+rapporto HTML e alla sua riapertura offline.

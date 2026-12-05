@@ -1,15 +1,15 @@
-# DMRAnalyzer 0.4.1
+# DMRAnalyzer 0.4.2
 
-Correzioni dell'interfaccia codeplug e degli elenchi lunghi.
+Correzioni manuali del codeplug senza perdere i dati acquisiti.
 
-- Color Code rilevato precompilato sul master di ciascun sito.
-- Tabella dei canali per rete/sito con campo CC modificabile per singolo LCN.
-  I canali senza CC proprio ereditano il master; CC 0 è un valore valido.
-- Modifiche indipendenti fra master, LCN, siti e reti, conservate nel YAML,
-  nella selezione JSON e nel rapporto di verifica con la relativa provenienza.
-- Modifiche e selezioni conservate anche nel rapporto HTML scaricato e nello ZIP.
-- Contenitori scrollabili oltre 20 record, intestazioni fisse per le tabelle,
-  focus da tastiera e contenuti completi negli export. I filtri ripristinano
-  l'altezza libera quando la selezione torna a 20 record o meno.
-- Verifiche automatiche su CC ricevuti/manuali, eredità, valore zero, export,
-  rilettura RadioFoundry e soglia di scorrimento 20/21.
+- LCN e RX MHz modificabili su tutte le righe, compresi i dati non determinati.
+- Casella di inclusione per ogni riga di controllo e traffico; il master permette
+  anche la selezione/deselezione del gruppo del sito.
+- PAR rete selezionabile come acquisito oppure 00, 01, 10, 11, distinto dalla
+  categoria A/B della radio. PAR 00 non genera un falso codeplug compatibile.
+- Chiave di riga stabile: cambiare LCN/RX mantiene associati CC e provenienza.
+- Correzioni e selezioni conservate in JSON, verifica e rapporto HTML offline.
+- Profili Capacity Plus/Connect Plus modificabili e selezionabili nel JSON;
+  rimane esplicita la loro incompatibilità con il target RadioFoundry Tier III.
+- Test su correzioni, campi mancanti, righe escluse, maschere PAR, esportazione,
+  riapertura offline e importazione/round trip con RadioFoundry.

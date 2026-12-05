@@ -209,40 +209,52 @@ function configureCodeplug(){
     const box=node('fieldset',undefined,{className:'cp-network'}),legend=node('legend');
     const select=node('input',undefined,{id:'cp-net-'+i,type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
     const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
-    if(!p.verified_topology)box.append(node('p','Profilo consultabile in JSON; questa rete non è un Tier III verificato esportabile nel target RadioFoundry.',{className:'form-note'}));
+    if(!p.verified_topology)box.append(node('p','Profilo modificabile ed esportabile in JSON; questa rete non è un Tier III verificato esportabile nel target RadioFoundry.',{className:'form-note'}));
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
+    const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
+    const channelRows=DMRCodeplug.channelRows(p);
     p.sites.forEach(s=>{
-      const check=node('input',undefined,{id:'cp-select-'+i+'-'+s.site,type:'checkbox',className:'cp-site',checked:s.received});check.dataset.site=s.site;
-      const siteLabel=node('label',undefined,{className:'check'});siteLabel.append(check,node('span','Site '+s.site));
-      const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
-      const master=node('input',undefined,{id:'cp-master-'+i+'-'+s.site,type:'number',min:0,max:15,step:1,className:'cp-master-cc',value:validCC(s.cc)?String(s.cc):'',placeholder:validCC(s.cc)?'Rilevato '+s.cc:'Non rilevato'});
-      master.dataset.site=s.site;master.dataset.original=validCC(s.cc)?s.cc:'';
-      master.setAttribute('aria-label','Color Code master '+p.key+' Site '+s.site);
-      const masterSource=node('span',validCC(s.cc)?'Rilevato':'Non rilevato',{className:'form-note cp-cc-source'});
-      const inherit=[];
+      const inherit=[],trafficChecks=[];
+      let master,masterSource;
       const refresh=()=>{
         masterSource.textContent=master.value!==''&&Number(master.value)!==s.cc?'Manuale':validCC(s.cc)?'Rilevato':'Non rilevato';
         inherit.forEach(({input,hint})=>{
           const value=master.value!==''?master.value:validCC(s.cc)?s.cc:'?';
-          input.placeholder='Master '+value;
-          hint.textContent=input.value!==''?'Manuale':'Eredita master ('+value+')';
+          input.placeholder='Master '+value;hint.textContent=input.value!==''?'Manuale':'Eredita master ('+value+')';
         });
       };
-      master.addEventListener('input',refresh);
-      rows.push([siteLabel,'Master / controllo',(s.channel??'?')+(s.channel_status==='candidate'?'*':''),s.freq_mhz+' ['+s.tag+']',master,masterSource]);
-      const seen=new Set();
-      p.traffic_channels.filter(t=>t.site===s.site).forEach(t=>{
-        const rx=Number(t.freq_mhz)*1e6,key=t.channel+':'+rx;
-        if(seen.has(key)||(t.channel===s.channel&&rx===s.freq_hz))return;
-        seen.add(key);
-        const observed=t.cc??t.color_code;
-        const input=node('input',undefined,{id:'cp-lcn-'+i+'-'+s.site+'-'+t.channel+'-'+(Number.isFinite(rx)?Math.round(rx):'unknown'),type:'number',min:0,max:15,step:1,className:'cp-lcn-cc',value:validCC(observed)?String(observed):''});
-        Object.assign(input.dataset,{site:s.site,channel:t.channel,rxHz:Number.isFinite(rx)&&rx>0?Math.round(rx):'',original:validCC(observed)?observed:''});
-        input.setAttribute('aria-label','Color Code '+p.key+' Site '+s.site+' LCN '+t.channel);
-        const hint=node('span',validCC(observed)?'Rilevato LCN':'',{className:'form-note cp-cc-source'});
-        if(validCC(observed))input.addEventListener('input',()=>{hint.textContent=input.value!==''&&Number(input.value)!==observed?'Manuale':'Rilevato LCN';});
-        else{inherit.push({input,hint});input.addEventListener('input',refresh);}
-        rows.push(['Site '+s.site,'Traffico',t.channel,t.freq_mhz+' ['+t.tag+']',input,hint]);
+      channelRows.filter(r=>r.site===s.site).forEach((r,j)=>{
+        const suffix=i+'-'+s.site+'-'+(r.channel??'unknown')+'-'+(r.rxHz??'unknown');
+        const check=node('input',undefined,{id:r.control?'cp-select-'+i+'-'+s.site:'cp-row-'+suffix,type:'checkbox',className:r.control?'cp-site cp-row-select':'cp-row-select',checked:s.received});
+        Object.assign(check.dataset,{site:s.site,rowId:r.id});
+        const siteLabel=node('label',undefined,{className:'check'});siteLabel.append(check,node('span','Site '+s.site));
+        const lcn=node('input',undefined,{id:'cp-channel-'+i+'-'+s.site+'-'+j,type:'number',min:1,max:4094,step:1,className:'cp-channel',value:r.channel??'',placeholder:'LCN ?'});
+        lcn.setAttribute('aria-label','LCN '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
+        const rx=node('input',undefined,{id:'cp-rx-'+i+'-'+s.site+'-'+j,type:'number',min:0,step:'0.00001',className:'cp-rx',value:r.rxHz?r.rxHz/1e6:'',placeholder:'RX non determinata'});
+        rx.setAttribute('aria-label','RX MHz '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
+        const lcnField=node('div'),rxField=node('div');lcnField.append(lcn);rxField.append(rx);
+        const evidence=node('small',undefined,{className:'cp-evidence'}),rxEvidence=node('small',undefined,{className:'cp-evidence'});
+        const refreshEvidence=()=>{
+          evidence.textContent='Acquisito: '+(r.channel??'?')+(r.channel_status==='candidate'?'*':'')+(lcn.value!==''&&Number(lcn.value)!==r.channel?' · Manuale':'');
+          rxEvidence.textContent='Acquisita: '+(r.rxHz?(r.rxHz/1e6).toFixed(5):'?')+' ['+(r.tag||'U')+']'+(rx.value!==''&&Number(rx.value)*1e6!==r.rxHz?' · Manuale':'');
+        };
+        lcn.addEventListener('input',refreshEvidence);rx.addEventListener('input',refreshEvidence);refreshEvidence();lcnField.append(evidence);rxField.append(rxEvidence);
+        const input=node('input',undefined,{id:r.control?'cp-master-'+i+'-'+s.site:'cp-lcn-'+suffix,type:'number',min:0,max:15,step:1,className:r.control?'cp-master-cc':'cp-lcn-cc',value:validCC(r.cc)?String(r.cc):''});
+        Object.assign(input.dataset,{site:s.site,channel:r.channel??'',rxHz:r.rxHz??'',original:validCC(r.cc)?r.cc:''});
+        input.setAttribute('aria-label','Color Code '+p.key+' Site '+s.site+' '+(r.control?'master':'LCN '+(r.channel??'?')));
+        const hint=node('span',validCC(r.cc)?'Rilevato':'Non rilevato',{className:'form-note cp-cc-source'});
+        if(r.control){
+          master=input;masterSource=hint;master.addEventListener('input',refresh);
+          check.addEventListener('change',()=>trafficChecks.forEach(c=>{c.checked=check.checked;}));
+        }else{
+          trafficChecks.push(check);
+          if(validCC(r.cc))input.addEventListener('input',()=>{hint.textContent=input.value!==''&&Number(input.value)!==r.cc?'Manuale':'Rilevato LCN';});
+          else{inherit.push({input,hint});input.addEventListener('input',refresh);}
+        }
+        const cells=[siteLabel,r.control?'Master / controllo':'Traffico',lcnField,rxField,input,hint];
+        // Stable row identity survives edits of both LCN and frequency.
+        lcn.dataset.rowId=r.id;rx.dataset.rowId=r.id;input.dataset.rowId=r.id;
+        rows.push(cells);
       });
       refresh();
     });
@@ -250,19 +262,27 @@ function configureCodeplug(){
     else choices.append(node('p','Nessun canale di sito disponibile.',{className:'form-note'}));
     box.append(choices);
     const controls=node('div',undefined,{className:'controls'});
+    const par=node('select',undefined,{id:'cp-par-'+i});[['auto','PAR acquisito'],['0','00 · Nessuna categoria'],['1','01 · Categoria A'],['2','10 · Categoria B'],['3','11 · A e B']].forEach(([value,text])=>par.append(node('option',text,{value})));
+    const pl=node('label','PAR rete: ');pl.append(par);controls.append(pl);
     const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
-    const cl=node('label','Categoria: ');cl.append(category);controls.append(cl);box.append(controls,node('p','CC da 0 a 15. Il master è precompilato dal sito; un LCN senza CC proprio eredita il master. Le modifiche manuali restano distinte dai valori rilevati.',{className:'form-note'}));return box;
+    const cl=node('label','Categoria radio: ');cl.append(category);controls.append(cl);box.append(controls,node('p','LCN, RX MHz e CC modificabili anche quando non determinati. Ogni riga è selezionabile; la casella master seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il master. PAR è una maschera di rete: la radio usa A oppure B. Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));return box;
   }));
   limitRecords($('codeplug-networks'),CP.networks.length);updateRecordLimits();
 }
 function codeplugSelection(){
   return Array.from(document.querySelectorAll('.cp-net:checked')).map(check=>{
     const i=Number(check.dataset.index),box=check.closest('fieldset');
-    const sites=Array.from(box.querySelectorAll('.cp-site:checked')).map(c=>Number(c.dataset.site));
+    const sites=[...new Set(Array.from(box.querySelectorAll('.cp-row-select:checked')).map(c=>Number(c.dataset.site)))];
     const edited=selector=>Array.from(box.querySelectorAll(selector)).filter(c=>sites.includes(Number(c.dataset.site))&&c.value!==''&&(c.dataset.original===''||Number(c.value)!==Number(c.dataset.original)));
-    return {key:CP.networks[i].key,sites,category:$('cp-category-'+i).value,
-      siteColorCodes:edited('.cp-master-cc').map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
-      channelColorCodes:edited('.cp-lcn-cc').map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:c.dataset.rxHz===''?null:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
+    const channelEdits=Array.from(box.querySelectorAll('.cp-row-select')).filter(c=>sites.includes(Number(c.dataset.site))).map(c=>{
+      const fields=Array.from(box.querySelectorAll('[data-row-id]')).filter(f=>f.dataset.rowId===c.dataset.rowId);
+      const lcn=fields.find(f=>f.classList.contains('cp-channel')),rx=fields.find(f=>f.classList.contains('cp-rx')),cc=fields.find(f=>f.classList.contains('cp-master-cc')||f.classList.contains('cp-lcn-cc'));
+      return {id:c.dataset.rowId,enabled:c.checked,channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
+        ...(cc.value!==''&&(cc.dataset.original===''||Number(cc.value)!==Number(cc.dataset.original))?{colorCode:Number(cc.value)}:{})};
+    });
+    return {key:CP.networks[i].key,sites,category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value),channelEdits,
+      siteColorCodes:edited('.cp-master-cc').filter(c=>channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
+      channelColorCodes:edited('.cp-lcn-cc').filter(c=>c.dataset.channel!==''&&c.dataset.rxHz!==''&&channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
 }
 function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,monitor:$('cp-monitor').checked};}
@@ -294,6 +314,6 @@ function restoreCodeplug(){
     const input=$(id);if(!input||!input.closest('#codeplug-panel'))continue;
     if(input.type==='checkbox')input.checked=value===true;else if(typeof value==='string')input.value=value;
   }
-  document.querySelectorAll('.cp-master-cc,.cp-lcn-cc').forEach(c=>c.dispatchEvent(new Event('input')));
+  document.querySelectorAll('.cp-master-cc,.cp-lcn-cc,.cp-channel,.cp-rx').forEach(c=>c.dispatchEvent(new Event('input')));
 }
 restoreCodeplug();

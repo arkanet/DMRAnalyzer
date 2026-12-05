@@ -200,3 +200,13 @@ orizzontale a 390 px. Non sono dipendenze necessarie per usare DMRAnalyzer.
 
 Implementazione indipendente distribuita con licenza MIT. Le interpretazioni di
 estensioni vendor non documentate sono indicate come sperimentali.
+
+### Correzioni manuali (0.4.2)
+
+Nel codeplug sono modificabili LCN, RX MHz e Color Code di ogni riga, anche
+quando il dato manca. Ogni canale ha una casella di inclusione; la casella del
+master agisce anche sulle righe di traffico del sito. Le modifiche restano
+separate dalle evidenze e vengono conservate in JSON, verifica e HTML offline.
+Il selettore PAR include 00, 01, 10 e 11; la categoria della radio rimane A/B.
+I profili Capacity Plus e Connect Plus sono modificabili in JSON, senza essere
+trasformati in Tier III per l'export RadioFoundry.

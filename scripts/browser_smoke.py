@@ -78,6 +78,12 @@ def main():
                 assert 'candidato' in page.locator('#cp-status').inner_text()
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-contacts').check()
+                assert page.locator('#cp-par-0 option').count()==5
+                page.locator('#cp-par-0').select_option('0')
+                page.locator('#cp-preview').click()
+                assert 'incompatibile' in page.locator('#cp-status').inner_text()
+                page.locator('#cp-par-0').select_option('3')
+                page.locator('#cp-category-0').select_option('b')
                 page.locator('#cp-preview').click()
                 assert 'pronto' in page.locator('#cp-status').inner_text()
                 assert page.locator('#cp-master-0-2').input_value()=='2'
@@ -123,6 +129,8 @@ def main():
                 assert page.locator("#sites tr").count() == 4
                 assert page.locator("#new-analysis").is_hidden()
                 assert page.locator('#cp-master-0-1').input_value()=='0'
+                assert page.locator('#cp-par-0').input_value()=='3'
+                assert page.locator('#cp-category-0').input_value()=='b'
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
                 assert 'pronto' in page.locator('#cp-status').inner_text()
@@ -151,18 +159,36 @@ def main():
                 page.locator('#cp-master-0-1').fill('9')
                 assert payload.get_attribute('placeholder')=='Master 9'
                 payload.fill('0')
+                payload_row=payload.locator('xpath=ancestor::tr')
+                payload_row.locator('.cp-channel').fill('121')
+                payload_row.locator('.cp-rx').fill('450.36250')
+                payload_row.locator('.cp-row-select').uncheck()
+                assert not any(e['enabled'] for e in page.evaluate('codeplugSelection()[0].channelEdits') if e['id'].startswith('traffic:1:120:'))
+                payload_row.locator('.cp-row-select').check()
                 page.locator('#cp-select-0-2').uncheck()
                 page.locator('#cp-provisional').check()
                 page.locator('#cp-preview').click()
                 assert 'pronto' in page.locator('#cp-status').inner_text()
                 entries=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0].entries')
                 assert next(e for e in entries if e['chan']==100)['cc']==9
-                assert next(e for e in entries if e['chan']==120)['cc']==0
+                assert next(e for e in entries if e['chan']==121)['cc']==0
+                assert next(e for e in entries if e['chan']==121)['rxHz']=='450.36250 MHz'
                 with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
                 downloaded.value.save_as(out/'MOTOTRBO_CC.zip')
                 with zipfile.ZipFile(out/'MOTOTRBO_CC.zip') as archive:
                     config=json.loads(archive.read('Network_Profile.json'))['selection'][0]
                     assert config['channelColorCodes']==[{'site':1,'channel':120,'rxHz':450350000,'colorCode':0}]
+                    assert next(e for e in config['channelEdits'] if e['id'].startswith('traffic:1:120:'))=={'id':'traffic:1:120:450350000','enabled':True,'channel':121,'rxHz':450362500,'colorCode':0}
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Manual_LCN.html')
+                mototrbo_report=page.url
+                page.goto((out/'Manual_LCN.html').resolve().as_uri())
+                restored=page.locator('.cp-lcn-cc[data-site="1"][data-channel="120"]').first.locator('xpath=ancestor::tr')
+                assert restored.locator('.cp-channel').input_value()=='121'
+                assert restored.locator('.cp-rx').input_value()=='450.36250'
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                page.goto(mototrbo_report)
                 page.locator("#network").select_option("CONNECT_PLUS:12")
                 assert page.locator('#sites tr').count() == 3
                 assert '30' in page.locator('#traffic').inner_text()
@@ -170,6 +196,27 @@ def main():
                 cap_key = page.evaluate("REPORT.data.networks.find(n=>n.protocol==='CAPACITY_PLUS').key")
                 page.locator("#network").select_option(cap_key)
                 assert 'Gruppo' in page.locator('#title').inner_text()
+                # Incomplete Capacity Plus rows are editable and selectable in
+                # JSON, without bypassing the Tier III export restriction.
+                cap_index=page.evaluate('CP.networks.findIndex(n=>n.key===document.getElementById("network").value)')
+                for c in page.locator('.cp-net').all():c.uncheck()
+                page.locator('#cp-net-'+str(cap_index)).check()
+                cap_box=page.locator('.cp-network').nth(cap_index)
+                cap_row=cap_box.locator('.cp-channel').first.locator('xpath=ancestor::tr')
+                cap_row.locator('.cp-channel').fill('7')
+                cap_row.locator('.cp-rx').fill('462.22500')
+                cap_row.locator('.cp-row-select').check()
+                traffic_rows=cap_box.locator('tbody tr').filter(has=page.locator('.cp-lcn-cc'))
+                assert traffic_rows.count()>0
+                traffic_rows.first.locator('.cp-channel').fill('8')
+                traffic_rows.first.locator('.cp-rx').fill('462.23750')
+                traffic_rows.first.locator('.cp-row-select').check()
+                page.locator('#cp-preview').click()
+                assert 'Tier III verificata' in page.locator('#cp-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#cp-profile').click()
+                downloaded.value.save_as(out/'Capacity_Plus_Manual.json')
+                selection=json.loads((out/'Capacity_Plus_Manual.json').read_text())['selection'][0]
+                assert any(r['enabled'] and r['channel']==8 and r['rxHz']==462237500 for r in selection['channelEdits'])
                 assert 'rest' in page.locator('#traffic').inner_text()
                 page.locator('#focus').select_option('1')
                 assert 'REST LSN' in page.locator('#detail').inner_text().upper()
