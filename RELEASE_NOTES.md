@@ -1,17 +1,26 @@
-# DMRAnalyzer 0.6.0
+# DMRAnalyzer 0.7.0
 
-Fusione delle reti selezionate con un codeplug base RadioFoundry.
+Integrazione di una rete dai log in un codeplug RadioFoundry fornito.
 
-- Caricamento locale di una base BIN nativa o YAML, fino a 32 MiB.
-- Riepilogo base/aggiunte/totale per canali, contatti, liste, zone, sistemi, DTMF e APRS.
-- BIN unito con immagine, impostazioni, VFO, credenziali e dati preesistenti conservati.
-- YAML unito con impostazioni originali e rimappatura dei riferimenti delle sole aggiunte.
-- Contatti distinti per rete anche con numeri TG uguali, nomi delle aggiunte rinominati
-  in caso di collisione e canali potenzialmente duplicati segnalati senza cancellarli.
-- Sistemi già presenti, riferimenti incoerenti e limiti superati bloccano la fusione.
-- Download del file unito e ZIP con diagnostica; nessun invio della base al server
-  né incorporamento in HTML/JSON del rapporto. Ricaricamento necessario dopo la riapertura.
-- Codec RadioFoundry MIT integrato e fissato a una revisione verificata; runtime offline
-  ricostruibile, con licenza e attribuzione incluse.
-- Test su dati sintetici per conservazione BIN/YAML, credenziali, riferimenti,
-  sistemi, limiti, download, ZIP, privacy del rapporto salvato e riapertura offline.
+- Nome rete modificabile, precompilato con l’identità rilevata; nessun nome gestore
+  dedotto arbitrariamente dai nomi dei log. Identità e riferimenti restano separati dal nome.
+- Ruolo LCN controllo/traffico modificabile, corrispondente alla casella dell’editor.
+  Le modifiche non cambiano la qualità delle evidenze originali.
+- RX e TX sempre positive nei canali e nelle righe di sistema. TX=RX è il segnaposto
+  RX-only per uplink ignoti; la TX può essere indicata esplicitamente.
+- ZIP di fusione BIN apribile direttamente nel Codeplug Editor RadioFoundry,
+  con manifest nativo e SHA-256. Le basi YAML producono YAML da estrarre e aprire.
+- Rilettura BIN con controllo dei record della base per numero/slot, impostazioni,
+  VFO e IDDB; blocco se i sistemi Tier III superano gli otto slot eseguibili.
+- LCN dei grant dati senza MSG recuperati come candidati, con provenienza logger
+  e senza attribuire loro una verifica CRC inesistente.
+- TO compressi `(c)` non esportati come ID grezzi. Gli indirizzi grezzi con CRC valido
+  restano utilizzabili. FLC marcati CRC-ERROR esclusi anche sotto tag PASSED.
+- TG da evidenze decoder non confermate esclusi per default e includibili esplicitamente.
+  Report dei contatti esportati/esclusi; ID privati mai nelle TGL o nell’ID proprio.
+- AllCall nativa solo per 16777215. All Call locali/di zona/personalizzate conservano
+  numero e tipo GroupCall. Nessuna All Call globale abilitata senza riscontro.
+- Istruzioni manuali Markdown separate e incluse nei pacchetti, con nome, identità,
+  ruolo LCN, RX/TX, CC, contatti, TGL e zone.
+- Test sintetici per formato nativo, integrazione, dati preesistenti e identificativi;
+  nessun codeplug o log personale incluso nel repository.

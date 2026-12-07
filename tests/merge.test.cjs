@@ -31,7 +31,43 @@ function addition(){return CP.yaml({version:'0.15.1',settings:{},radioIDs:[],
  contacts:[{dmr:{id:'cont1',name:'Base TG',type:'GroupCall',number:40}}],groupLists:[{id:'grp1',name:'Base List',contacts:['cont1']}],
  channels:[{dmr:{id:'ch1',name:'Base DMR',rxFrequency:'422.75 MHz',txFrequency:'422.75 MHz',rxOnly:true,colorCode:14,timeSlot:'TS2',contact:'cont1',groupList:'grp1'}}],
  zones:[{id:'zone1',name:'Base',A:['ch1'],B:[]}],radioFoundry:{systems:[]}});}
-function t3(net){return {id:'sys'+net,type:'T3',name:'Test NET '+net,transmit:false,ownId:0,authenticates:false,settings:{model:2,net,category:'a',colorCode:1,sites:[1]},entries:[{control:true,chan:100,rxHz:'450.125 MHz',txHz:0,cc:1}]};}
+function t3(net){return {id:'sys'+net,type:'T3',name:'Test NET '+net,transmit:false,ownId:0,authenticates:false,settings:{model:2,net,category:'a',colorCode:1,sites:[1]},entries:[{control:true,chan:100,rxHz:'450.125 MHz',txHz:'450.125 MHz',cc:1}]};}
+
+test('native ZIP opens with the actual RadioFoundry file reader and retains the merged BIN',async()=>{
+ const root=process.env.RADIOFOUNDRY_ROOT||path.resolve(__dirname,'../.compat/radiofoundry');
+ const {openFile}=await import(pathToFileURL(path.join(root,'site/static/js/editor/files.js')));
+ const {openBundle}=await import(pathToFileURL(path.join(root,'site/static/js/flasher/backup.js')));
+ const base=Merge.loadBase('synthetic.bin',RF.encode(await model(CP.yaml(document()))).bytes);
+ const extra=Y.parse(addition());extra.radioFoundry.systems=[t3(6)];
+ extra.radioFoundry.systems[0].name='Nome rilevato';
+ extra.radioFoundry.systems[0].entries.push({control:false,chan:101,rxHz:'450.13750 MHz',txHz:'440.13750 MHz',cc:0});
+ extra.channels[0].dmr.radioFoundry={mode:'T3',system:'sys6',transmit:false};
+ const merged=Merge.merge(base,CP.yaml(extra));assert.equal(merged.audit.base_records_preserved,true);
+ const zipped=await Merge.bundle(merged,{'Fusione.json':JSON.stringify(merged.audit)}),opened=await openFile('merged.zip',zipped);
+ assert.equal(opened.kind,'image');const decoded=RF.decode(opened.image);
+ assert.equal(decoded.channels.length,3);assert.equal(decoded.systems[0].name,'Nome rilevato');
+ assert.deepEqual(decoded.systems[0].entries.map(e=>[e.control,e.txHz,e.cc]),[[true,450125000,1],[false,440137500,0]]);
+ assert.equal(decoded.channels[2].system,decoded.systems[0]);
+ const native=await openBundle(zipped);assert.equal(native.meta.codeplug_only,true);assert.equal(native.meta.radio.board,null);
+ assert.deepEqual(native.parts.get('spi-flash').data,merged.bytes);
+});
+test('unexecutable ninth Tier III system slot is rejected for both base formats',async()=>{
+ const doc=document();doc.radioFoundry.systems=Array.from({length:8},(_,i)=>t3(i));
+ const extra=Y.parse(addition());extra.radioFoundry.systems=[t3(8)];
+ for(const format of ['yaml','bin']){
+   const bytes=format==='yaml'?new TextEncoder().encode(CP.yaml(doc)):RF.encode(await model(CP.yaml(doc))).bytes;
+   assert.throws(()=>Merge.merge(Merge.loadBase('base.'+format,bytes),CP.yaml(extra)),/primi 8 slot/);
+ }
+});
+test('missing TX and non-global AllCall cannot silently become valid imported additions',()=>{
+ const base=Merge.loadBase('base.yaml',new TextEncoder().encode(CP.yaml(document())));
+ for(const txHz of [0,null,'0 MHz']){
+   const extra=Y.parse(addition());extra.radioFoundry.systems=[t3(6)];extra.radioFoundry.systems[0].entries[0].txHz=txHz;
+   assert.throws(()=>Merge.merge(base,CP.yaml(extra)),/TX positive/);
+ }
+ const extra=Y.parse(addition());extra.contacts[0].dmr={...extra.contacts[0].dmr,type:'AllCall',number:0xFFFFFD};
+ assert.throws(()=>Merge.merge(base,CP.yaml(extra)),/AllCall RadioFoundry/);
+});
 
 test('YAML merge preserves globals, tags, unknown data and base records while remapping additions',async()=>{
  const doc=document();doc.settings.power=new Y.Tag('!default','');doc.extraMetadata={keep:'opaque',id:'dmra_add_1'};
@@ -60,6 +96,11 @@ test('BIN merge preserves settings, VFO, existing references, opaque bytes and t
  assert.equal(after.channels[1].rxOnly,false);assert.equal(after.channels[2].rxOnly,true);
  assert.equal(after.zones[0].channels[1],after.channels[1]);assert.equal(after.zones[1].channels[0],after.channels[2]);
  assert.deepEqual(Merge.merge(base,addition()).bytes,r.bytes);assert.equal(r.audit.after.channels,3);
+});
+test('existing sparse record slots survive additions that fill their gaps',async()=>{
+ const m=await model(CP.yaml(document()));m.channels[0].number=7;m.channels[1].number=20;m.contacts[0].number=12;m.rxLists[0].number=5;m.zones[0].slot=4;
+ const result=Merge.merge(Merge.loadBase('sparse.bin',RF.encode(m).bytes),addition());
+ assert.equal(result.audit.base_records_preserved,true);assert.equal(result.audit.after.channels,3);
 });
 test('native system credentials stay in BIN and never appear in the merge audit',async()=>{
  const doc=document();doc.radioFoundry.systems=[t3(5)];const m=await model(CP.yaml(doc));

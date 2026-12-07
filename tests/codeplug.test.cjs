@@ -12,12 +12,69 @@ function network(net=1){
 }
 function run(n=network(),options={},sites){return CP.assemble({networks:[n]},[{key:n.key,sites:sites||n.sites.map(s=>s.site)}],options);}
 
+test('editable network name, role and TX preserve identity and acquired evidence',()=>{
+  const n=network(),before=structuredClone(n);
+  const selected={key:n.key,name:'Rete di prova',channelEdits:[{id:'master:1',enabled:true,control:false,txHz:410100000}]};
+  const r=CP.assemble({networks:[n]},[selected],{});
+  assert.equal(r.ready,true,r.errors.join('\n'));
+  const s=r.document.radioFoundry.systems[0];assert.equal(s.name,'Rete di prova');assert.equal(s.settings.net,1);
+  assert.equal(s.entries.find(e=>e.chan===10).control,false);assert.equal(s.entries.find(e=>e.chan===10).txHz,'410.10000 MHz');
+  assert.equal(s.entries.find(e=>e.chan===12).control,true);assert.ok(s.entries.every(e=>parseFloat(e.txHz)>0));
+  assert.equal(r.document.zones[0].name,'Rete di prova');assert.equal(r.audit[0].detected_name,'HUGE NET 1');
+  assert.equal(r.audit[0].corrections[0].original.control,true);assert.deepEqual(n,before);
+  assert.equal(run().document.radioFoundry.systems[0].name,'HUGE NET 1');
+  n.detected_name='Nome rilevato';assert.equal(run(n).document.radioFoundry.systems[0].name,n.detected_name);
+  const unicode=CP.assemble({networks:[n]},[{key:n.key,name:'日本語ネットワーク名'}],{}).document.radioFoundry.systems[0].name;
+  assert.ok(new TextEncoder().encode(unicode).length<=16);assert.ok(!unicode.includes('\uFFFD'));
+});
+test('role edits cannot promote a predicted traffic row to verified evidence',()=>{
+  const n=network();n.traffic_channels=[{site:1,channel:100,freq_mhz:'421.00000',tag:'P'}];
+  const id=CP.channelRows(n).find(r=>!r.control).id;
+  const choices=[{key:n.key,channelEdits:[{id,enabled:true,control:true}]}];
+  const r=CP.assemble({networks:[n]},choices,{allowProvisional:true});assert.equal(r.ready,true);
+  assert.equal(r.audit[0].corrections[0].original.tag,'P');assert.equal(r.audit[0].corrections[0].original.control,false);
+  const excluded=CP.assemble({networks:[n]},choices,{});
+  assert.ok(!excluded.ready||!excluded.document.radioFoundry.systems[0].entries.some(e=>e.chan===100));
+});
+test('empty/zero/off-grid TX, invalid roles and removing every control are rejected',()=>{
+  for(const txHz of [0,null,-1,410100001]){
+    const n=network(),r=CP.assemble({networks:[n]},[{key:n.key,channelEdits:[{id:'master:1',enabled:true,txHz}]}],{});
+    assert.equal(r.ready,false);assert.equal(r.yaml,null);
+  }
+  const n=network();
+  for(const edits of [[{id:'master:1',enabled:true,control:'false'}],n.sites.map(s=>({id:'master:'+s.site,enabled:true,control:false}))])assert.equal(CP.assemble({networks:[n]},[{key:n.key,channelEdits:edits}],{}).ready,false);
+});
+test('identifier audit distinguishes TG, private, reserved, uncertain and All Call without invented global call',()=>{
+  const n=network();n.talkgroups=n.talkgroups.filter(r=>r.id!==0xFFFFFF);n.contacts.push({id:0xFFFFFE,sites:[1]});
+  n.unclassified_destinations=[{id:555,sites:[1]}];n.talkgroups.push({...n.talkgroups[0]});
+  const r=run(n,{privateContacts:true});assert.equal(r.ready,true);assert.equal(r.document.radioFoundry.systems[0].settings.allCalls,false);
+  const contacts=r.document.contacts.map(c=>c.dmr);
+  assert.equal(contacts.filter(c=>c.number===40&&c.type==='GroupCall').length,1);
+  assert.equal(contacts.filter(c=>c.number===40&&c.type==='PrivateCall').length,1);
+  assert.ok(!contacts.some(c=>[555,0xFFFFFE,0xFFFFFF].includes(c.number)));
+  assert.equal(r.audit[0].identifiers.excluded.length,2);
+  assert.ok(r.audit[0].identifiers.mapping.filter(r=>r.kind==='radio').every(r=>!r.group_list_member));
+});
+test('a decoder-only unconfirmed TG is optional and its exclusion stays visible',()=>{
+  const n=network();n.talkgroups.push({id:123456,sites:[1],kind:'talkgroup',export_default:false,evidence_level:'unconfirmed_decoder'});
+  const omitted=run(n);assert.equal(omitted.ready,true);assert.ok(!omitted.document.contacts.some(c=>c.dmr.number===123456));
+  assert.ok(omitted.audit[0].identifiers.excluded.some(r=>r.id===123456));
+  const included=run(n,{weakIdentifiers:true});assert.equal(included.ready,true);assert.ok(included.document.contacts.some(c=>c.dmr.number===123456));
+});
+test('manual instructions include actual edited LCN flags and TX without converting local All Call',()=>{
+  const n=network(),r=CP.assemble({networks:[n]},[{key:n.key,name:'Rete prova',channelEdits:[{id:'master:1',enabled:true,control:false,txHz:410100000}]}],{});
+  const md=CP.instructions(r);assert.match(md,/Rete prova/);assert.match(md,/HUGE:1/);
+  assert.match(md,/\| 10 \| No \| 420.10000 \| 410.10000 \| 1 \| Manuale \|/);
+  assert.match(md,/16777213 \| GroupCall/);assert.match(md,/16777215 \| AllCall/);
+  assert.match(md,/Liste TG/);assert.match(md,/Canali e zone/);
+});
+
 test('one logical network, RX-only at both system and channel levels',()=>{
   const r=run(network(),{privateContacts:true});assert.equal(r.ready,true,r.errors.join('\n'));
   assert.equal(r.document.radioFoundry.systems.length,1);
   const s=r.document.radioFoundry.systems[0];assert.equal(s.transmit,false);assert.equal(s.ownId,0);assert.equal(s.authenticates,false);
   assert.equal(s.settings.noRoaming,false);assert.equal(s.settings.registerTalkgroups,false);assert.equal(s.settings.ipGateway,false);
-  assert.deepEqual(s.settings.sites,[1,2]);assert.equal(s.entries.length,2);assert.ok(s.entries.every(e=>e.txHz===0));
+  assert.deepEqual(s.settings.sites,[1,2]);assert.equal(s.entries.length,2);assert.ok(s.entries.every(e=>e.txHz===e.rxHz));
   assert.ok(r.document.channels.every(c=>c.dmr.rxOnly&&c.dmr.radioFoundry.transmit===false));assert.deepEqual(r.document.radioIDs,[]);
 });
 test('same numeric radio/TG IDs and identical TGs across networks stay separate',()=>{

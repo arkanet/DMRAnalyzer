@@ -97,6 +97,15 @@ def main():
                 values=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.contacts.map(c=>c.dmr.number)')
                 assert 164 not in values
                 page.locator('.cp-site[data-site="2"]').check()
+                page.locator('#cp-name-0').fill('Nome prova')
+                page.locator('#cp-role-0-1-0').select_option('traffic')
+                page.locator('#cp-tx-0-1-0').fill('410.10000')
+                assert page.locator('#cp-weak-identifiers').is_visible()
+                assert not page.locator('#cp-weak-identifiers').is_checked()
+                edited=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0]')
+                assert edited['name']=='Nome prova'
+                assert any(not e['control'] and e['txHz']=='410.10000 MHz' for e in edited['entries'])
+                assert all(float(e['txHz'].split()[0])>0 for e in edited['entries'])
                 with page.expect_download() as downloaded:page.locator('#cp-yaml').click()
                 downloaded.value.save_as(out/'RadioFoundry_RX.yaml')
                 assert 'transmit: false' in (out/'RadioFoundry_RX.yaml').read_text()
@@ -136,11 +145,17 @@ def main():
                     assert audit['before']['channels']==1
                     assert audit['after']['channels']==audit['before']['channels']+audit['added']['channels']
                     assert 'BASE_PRIVATE_MARKER_XYZ' not in archive.read('Fusione.json').decode()
+                    native=json.loads(archive.read('backup.json'))
+                    assert native['format']=='rfoundry-backup/1' and native['codeplug_only']
+                    assert native['parts'][0]['size']==len((out/'Merged.bin').read_bytes())
                 assert len(posts)==post_count
                 with page.expect_download() as downloaded:page.locator('#save-html').click()
                 downloaded.value.save_as(out/'Merge_offline.html')
                 assert 'BASE_PRIVATE_MARKER_XYZ' not in (out/'Merge_offline.html').read_text()
                 page.goto((out/'Merge_offline.html').resolve().as_uri())
+                assert page.locator('#cp-name-0').input_value()=='Nome prova'
+                assert page.locator('#cp-role-0-1-0').input_value()=='traffic'
+                assert page.locator('#cp-tx-0-1-0').input_value()=='410.10000'
                 assert page.locator('#cp-merge-download').is_disabled()
                 assert 'Nessun codeplug base' in page.locator('#cp-base-status').inner_text()
                 page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.yaml'))

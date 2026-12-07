@@ -42,6 +42,19 @@ class AnalysisTests(unittest.TestCase):
         damaged = bytearray(frame); damaged[4] ^= 1
         self.assertFalse(crc_valid(damaged))
 
+    def test_rendered_data_grant_without_msg_is_candidate_not_crc_verified_topology(self):
+        line='20260101 120020,PASSED,CC:1 PRIVATE DATA CHANNEL GRANT FM:1234 TO:16776416 LCN:24 CHANID:49'
+        net=analyze(self.capture(line))['networks'][0]
+        candidate=next(r for r in net['traffic'] if r['channel']==24)
+        self.assertIn(candidate['tag'],('P','U'))
+        self.assertEqual(candidate['status'],'logger_grant_frequency_not_received')
+        self.assertEqual(candidate['timeslots'],[1])
+        self.assertEqual(candidate['evidence']['integrity'],'logger_no_raw_crc_not_checked')
+        self.assertNotIn(16776416,[r['id'] for r in net['census']['all'] if r['kind']=='talkgroup'])
+        for bad in (line.replace('PASSED','FAILED'),line+' CRC-ERROR',line.replace('CHANID:49','CHANID:100')):
+            n=analyze(self.capture(bad))['networks'][0]
+            self.assertNotIn(24,[r['channel'] for r in n['traffic']])
+
     def test_demo_recovers_other_network_without_hardcoded_plan(self):
         data = analyze(self.demo())
         self.assertEqual(data["summary"], {"networks":1,"messages":72,"sites":4,"edges":9,"neighbor_crc_valid":54})

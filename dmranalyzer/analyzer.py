@@ -231,6 +231,18 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         continue
                     match = RAW.search(line)
                     if not match:
+                        # SDRTrunk omits MSG for some private-data grants. Keep
+                        # their rendered LCN as a candidate, never as CRC proof.
+                        grant = re.search(r'\b(?:TALKGROUP|PRIVATE|BROADCAST TALKGROUP|DUPLEX PRIVATE) (?:VOICE|DATA) CHANNEL GRANT\b.*?\bLCN:(\d+)\s+CHANID:(\d+)', line)
+                        if grant and stamp[1] == 'PASSED' and not re.search(r'CRC[- ]ERROR|PROTECTED', line, re.I):
+                            channel, chanid = int(grant[1]), int(grant[2])
+                            if 0 < channel < 4095 and chanid - 2*channel in (1, 2):
+                                ev = {'file':name,'line':line_no,'timestamp':line[:15],
+                                      'decoder_status':stamp[1],'integrity':'logger_no_raw_crc_not_checked'}
+                                e = grants_local.setdefault((channel, 'logger_grant'), {'channel':channel,'kind':'logger_grant',
+                                    'count':0,'timeslots':[],'example':ev})
+                                e['timeslots'] = sorted(set(e['timeslots']) | {chanid-2*channel})
+                                e['count'] += 1
                         continue
                     h = match[1]
                     frame = bytes.fromhex(h)
@@ -431,6 +443,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
                         "neighbor_crc_valid": sum(e["count"] for n in networks for e in n["edges"])},
             "excluded": dict(excluded), "excluded_examples": excluded_examples,
+            "identifier_diagnostics": [{"file": f.name, "ignored": dict(f.ignored)} for f in census_files if f.ignored],
             "grant_crc_checks": [{"crc": k[0], "decoder_status": k[1], "count": v} for k, v in sorted(grant_checks.items())],
             "protected_or_vendor_grants": list(protected.values()), "motorola_unverified": motorola_unverified}
 
