@@ -99,8 +99,9 @@ per un test isolato parti da un codeplug nuovo.
 
 Il sistema e tutti i canali hanno TX disabilitato. K e PSN non sono nel YAML;
 l'autenticazione è disabilitata per questo profilo RX. Le frequenze TX delle
-voci di sistema restano zero. Il canale base RX-only usa RX anche nel campo TX
-richiesto dall'importer: è un segnaposto senza significato di uplink.
+voci di sistema e dei canali sono sempre positive. Se l’uplink non è noto,
+TX=RX è il segnaposto in sola ricezione richiesto per validare e salvare il codeplug.
+Puoi indicare una TX diversa esplicitamente; non viene ricavata da uno split presunto.
 
 Il pacchetto scaricato contiene:
 
@@ -329,3 +330,51 @@ con il checkout alla revisione fissata. La CI verifica che il bundle ricostruito
 sia identico a quello incluso. I test di fusione si eseguono con
 `RADIOFOUNDRY_ROOT=/path/to/RadioFoundry node --test tests/merge.test.cjs`.
 Tutte le basi e le credenziali nei test sono sintetiche.
+
+## Integrazione e campi modificabili (0.7.0)
+
+1. Analizza i log e seleziona la rete da aggiungere. Il nome proposto è quello
+   rilevato; quando il protocollo espone solo MODEL/NET, usa ad esempio `TINY NET 1`.
+   Il programma non inventa il nome del gestore dai nomi dei file. Il nome è
+   modificabile e viene adattato ai 16 byte UTF-8 del formato, senza cambiare
+   l’identità usata per associare canali, TG e sistema.
+2. Per ogni riga completa LCN, RX, **TX**, CC e ruolo **Controllo/Traffico**.
+   Controllo equivale alla spunta nell’editor RadioFoundry. Il ruolo non dipende
+   dal numero LCN e non rappresenta TS1/TS2. Cambiare ruolo non trasforma una
+   frequenza prevista in una frequenza ricevuta. Le correzioni restano separate
+   dalle evidenze originali nel profilo e nel rapporto di verifica.
+3. Seleziona i soli LCN da integrare. Una riga selezionata ma incompleta blocca
+   l’export; non viene omessa silenziosamente. Frequenze e LCN provvisori richiedono
+   l’opzione esplicita. Un sistema richiede almeno un controllo, massimo quattro
+   controlli e otto righe. Le righe duplicate dello stesso LCN devono concordare
+   su ruolo, RX, TX e CC.
+4. Verifica gli identificativi: i TG diventano GroupCall; solo 16777215 diventa
+   AllCall. Le All Call locali/di zona/personalizzate restano GroupCall con il
+   numero effettivo. Gli ID individuali sono contatti PrivateCall opzionali,
+   mai membri delle TGL né ID proprio della radio. Destinazioni incerte e indirizzi
+   individuali riservati restano nella diagnostica.
+5. I TG presenti soltanto in uno o due FLC decoder non verificati restano nel
+   censimento, ma sono esclusi dall’export predefinito. Puoi includerli con
+   **Includi ID/TG da sole evidenze decoder non confermate**. Un evento strutturato
+   o un indirizzo grezzo con CRC16 valido è indicato separatamente da un FLC ripetuto;
+   nessuna delle soglie prova l’effettiva compatibilità della radio sulla rete.
+6. Carica la base BIN, verifica la fusione e scarica **Pacchetto fusione ZIP**.
+   Questo ZIP si apre direttamente con **Open File** nel Codeplug Editor:
+   contiene il BIN unito e un manifest `rfoundry-backup/1` con SHA-256. È
+   un’immagine di codeplug modificata, non un backup fisico completo; non usare
+   il ripristino firmware del flasher. Per una base YAML, estrai e apri il YAML unito.
+7. **Istruzioni manuali Markdown** genera un file separato con identità, nome,
+   LCN, spunte controllo, RX/TX, CC, TG, liste e zone della selezione corrente.
+   Il file è incluso anche nei pacchetti codeplug e fusione.
+
+La fusione controlla anche che i sistemi Tier III rimangano nei primi otto slot
+eseguibili dal firmware. Dopo l’encoding BIN, rilegge il risultato e verifica
+conteggi, record preesistenti per numero/slot, impostazioni, VFO e intestazione
+IDDB. Se cambia un record della base o si supera un limite, non produce un file.
+L’immagine originale, comprese le aree non modificate e i dati successivi al
+codeplug, rimane la base della scrittura.
+
+La flag **Segui tutti i TG** è globale al sistema: se attiva, prevale sulle liste
+TG dei singoli canali. Deselezionala per usare le liste come filtro. Il canale
+`ALL` è un monitor di sistema e non un nuovo contatto AllCall. La flag All Call
+si attiva automaticamente soltanto se 16777215 è tra i gruppi selezionati.

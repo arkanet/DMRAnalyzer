@@ -129,12 +129,44 @@ class CensusTests(unittest.TestCase):
         d=analyze(self.capture(text))
         rows=d['networks'][0]['census']['all']
         self.assertEqual(rows[0]['evidence'][0]['integrity'],'decoder_passed_not_rechecked')
+        self.assertTrue(all(not r['export_default'] for r in rows))
+        self.assertTrue(all(r['evidence_level']=='unconfirmed_decoder' for r in rows))
+        repeated=analyze(self.capture('\n'.join([text]*3)))['networks'][0]['census']['all']
+        self.assertTrue(all(r['export_default'] and r['evidence_level']=='repeated_decoder' for r in repeated))
         with self.assertRaises(AnalysisError):analyze(self.capture(text.replace('PASSED','FAILED')))
 
     def test_compressed_advantage_fields_are_not_full_tg_ids(self):
         f=FileCensus('x',None)
         from dmranalyzer.analyzer import crc_valid
         f.decoded(row('CSBK CAP-MAX UPDATE',csbk(34,16,[(16,12,428),(28,10,555)])),1,'PASSED',crc_valid)
+        self.assertEqual(f.entries,{})
+
+    def test_compressed_event_and_flc_destinations_do_not_become_duplicate_raw_tgs(self):
+        from dmranalyzer.analyzer import crc_valid
+        f=FileCensus('synthetic',None)
+        for target in ('', '6823744(c)', '6823744'):
+            f.event({'EVENT':'Group Call','PROTOCOL':'DMR','FROM':'1234','TO':target,
+                     'DETAILS':'TO:6823744(c) CHANNEL GRANT'},1)
+        f.decoded('20260101 120000,PASSED,FLC GROUP VOICE CHANNEL USER FM:1234 TO:6823744(c)',2,'PASSED',crc_valid)
+        raw=csbk(49,0,[(16,12,24),(32,24,9990050),(56,24,1234)])
+        f.decoded(row('TALKGROUP VOICE CHANNEL GRANT',raw),3,'PASSED',crc_valid)
+        self.assertEqual({(k[0],k[1]) for k in f.entries},{('radio',1234),('talkgroup',9990050)})
+        self.assertEqual(f.ignored['compressed_destination'],4)
+
+    def test_grant_opcodes_preserve_voice_data_and_individual_group_namespaces(self):
+        from dmranalyzer.analyzer import crc_valid
+        for op in range(48,57):
+            with self.subTest(op=op):
+                f=FileCensus('synthetic',None)
+                raw=csbk(op,0,[(16,12,14),(32,24,123),(56,24,456)])
+                f.decoded(row('CSBK CHANNEL GRANT',raw),1,'PASSED',crc_valid)
+                expected='talkgroup' if op in (49,50,52,56) else 'radio'
+                self.assertEqual({(k[0],k[1]) for k in f.entries},{('radio',456),(expected,123)})
+
+    def test_flc_explicit_crc_error_never_becomes_contact_evidence(self):
+        from dmranalyzer.analyzer import crc_valid
+        f=FileCensus('synthetic',None)
+        f.decoded('20260101 120000,PASSED,FLC GROUP VOICE CHANNEL USER FM:123 TO:456 [CRC-ERROR]',1,'PASSED',crc_valid)
         self.assertEqual(f.entries,{})
 
     def test_non_dmr_and_zero_addresses_are_not_censused(self):

@@ -125,3 +125,38 @@ Gli export completi aggiungono `Radio_ID.csv`, `Talkgroup.csv` e `Destinazioni.c
 con una vista ALL e le viste per sito chiaramente indicate. TXT, JSON e HTML offline
 contengono lo stesso censimento. Lo ZIP include tutti gli export; il CSV della
 vista corrente è disponibile anche separatamente nel rapporto.
+
+## Qualità e mappatura nel codeplug (0.7.0)
+
+Il JSON conserva `evidence_level` e `export_default` per ogni identificativo:
+
+| Evidenza | Export predefinito | Significato |
+| --- | --- | --- |
+| `crc16_raw` | Sì | Indirizzo a 24 bit letto da CSBK supportato con CRC16 ricalcolato |
+| `event_logger` | Sì, secondo il tipo evento | Asserzione del logger; nessuna verifica CRC indipendente |
+| `repeated_decoder` | Sì | Almeno tre osservazioni decoder-only, senza equipararle a un CRC verificato |
+| `unconfirmed_decoder` | No | Uno/due FLC; inclusione soltanto con opzione esplicita |
+
+Le destinazioni incerte restano escluse anche abilitando le evidenze deboli.
+Gli indirizzi individuali riservati oltre `0xFFFCDF` non diventano contatti utente.
+I grant renderizzati senza MSG, compresi quelli dati privati, restano evidenze
+logger; LCN e TS vengono conservati come candidati, senza dichiararli CRC-verificati.
+Radio ID e TG possono avere lo stesso numero e producono riferimenti distinti.
+Le TGL contengono soltanto i gruppi della rete/siti selezionati, in blocchi da 32.
+
+I grant standard 48, 51, 53, 54 e 55 indirizzano chiamate individuali (voce/dati);
+49, 50, 52 e 56 indirizzano gruppi. Un grant dati privato non crea un TG. Solo
+`0xFFFFFF` usa il tipo RadioFoundry AllCall; locale `0xFFFFFD`, zona `0xFFFFFE`
+e All Call personalizzate mantengono il proprio numero come GroupCall.
+
+SDRTrunk aggiunge `(c)` ai TG visualizzati in forma compressa. Questi TO non
+sono copiati come numeri grezzi: senza una parola originale verificabile, restano
+esclusi. Se un decoded log contiene il grant con MSG e CRC valido, il censimento
+usa il suo campo originale a 24 bit. Non si aggiunge una seconda destinazione
+con il numero visualizzato. I contatori delle esclusioni sono in
+`identifier_diagnostics` e nel riquadro Integrità del rapporto. Un FLC marcato
+esplicitamente CRC-ERROR viene scartato anche se la riga inizia con PASSED.
+
+Riferimenti primari per verificare opcode e visualizzazione:
+[Opcode SDRTrunk](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/message/data/csbk/Opcode.java)
+e [DMRTalkgroup SDRTrunk](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/identifier/DMRTalkgroup.java).

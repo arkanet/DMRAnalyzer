@@ -5,6 +5,8 @@ import {decode,encode,empty,validate,numberAll} from '@radiofoundry/codeplug/mod
 import {identityKey} from '@radiofoundry/codeplug/channelmodes.js';
 import {importQdmr} from '@radiofoundry/codeplug/qdmr.js';
 import {parse,stringify,Tag} from '@radiofoundry/codeplug/yaml.js';
+import {zip} from '@radiofoundry/flasher/zip.js';
+import {sha256} from '@radiofoundry/flasher/bytes.js';
 
 const MAX_BYTES=32*1024*1024;
 const TABLES=['channels','contacts','rxLists','zones','systems','dtmfContacts','aprs'];
@@ -148,9 +150,23 @@ function duplicateChannels(base,addition){
   const signature=c=>[c.mode,c.kind||0,c.rxHz,c.txHz,c.colorCode,c.timeslot,c.contact?.id??0].join(':');
   const have=new Set(base.channels.map(signature));return addition.channels.filter(c=>have.has(signature(c))).length;
 }
+function executableSystems(model){
+  numberAll(model);
+  if((model.systems||[]).some(s=>s.type===1&&s.number>8))fail('RadioFoundry esegue Tier III solo nei primi 8 slot sistema. Libera uno slot nella base.');
+}
+function checkAddition(doc){
+  const positive=v=>{const n=typeof v==='number'?v:Number(String(v).replace(/\s*MHz$/i,''))*1e6;return Number.isInteger(n)&&n>0&&n%10===0;};
+  for(const s of doc.radioFoundry?.systems||[])if(s.type==='T3'){
+    if(!(s.entries||[]).some(e=>e.control===true))fail('Aggiunta Tier III senza canale di controllo.');
+    for(const e of s.entries||[])if(typeof e.control!=='boolean'||!positive(e.rxHz)||!positive(e.txHz))fail('Ogni LCN aggiunto richiede ruolo, RX e TX positive sulla griglia di 10 Hz. Usa TX=RX se uplink non noto.');
+  }
+  for(const row of doc.channels||[]){const c=Object.values(row)[0];if(!positive(c.rxFrequency)||!positive(c.txFrequency))fail('Ogni canale aggiunto richiede RX e TX positive sulla griglia di 10 Hz.');}
+  for(const row of doc.contacts||[])if(row.dmr?.type==='AllCall'&&Number(row.dmr.number)!==0xFFFFFF)fail('AllCall RadioFoundry richiede 16777215. Usa GroupCall per All Call locali, di zona o personalizzate.');
+}
 export function merge(base,additionYaml){
   // Re-read for every preview/download; never mutate the loaded base or its bytes.
   const original=inspect(base),incoming=readYaml(additionYaml);
+  checkAddition(incoming.doc);
   if(incoming.notes.length)fail('Le aggiunte contengono elementi non importabili: '+incoming.notes.map(n=>n.code).join(', '));
   const before=counts(original.model),added=counts(incoming.model);
   checkSystems(original.model,incoming.model);
@@ -160,11 +176,15 @@ export function merge(base,additionYaml){
   if(base.format==='yaml'){
     const combined=remapDocument(original.doc,incoming.doc);checkDocument(combined.doc);
     const output=stringify(combined.doc),checked=readYaml(output);
+    executableSystems(checked.model);
     audit.after=counts(checked.model);audit.renamed=combined.renamed;audit.remapped_ids=combined.remapped_ids;
     audit.warnings.push(...checked.notes.map(n=>'Nota importatore YAML: '+n.code));
     return {format:'yaml',filename:'DMRAnalyzer_Codeplug_unito.yaml',text:output,audit};
   }
   const target=original.model;
+  const preserved=Object.fromEntries([...TABLES,'general','vfo','iddb'].map(key=>[key,TABLES.includes(key)
+    ?target[key].map(row=>({slot:row[key==='zones'?'slot':'number'],value:JSON.stringify(row)}))
+    :JSON.stringify(target[key])]));
   audit.renamed=renameModels(target,incoming.model);
   for(const table of TABLES){
     for(const row of incoming.model[table]||[]){row.number=null;if(table==='zones')delete row.slot;}
@@ -173,12 +193,31 @@ export function merge(base,additionYaml){
   // Existing general settings, VFO, modeSettings, ID database and image stay from
   // the base. Incoming globals never replace those of the user's radio.
   numberAll(target);
+  executableSystems(target);
   const problems=validate(target);const errors=problems.filter(p=>p.level==='error');
   if(errors.length)fail('Fusione oltre i limiti o non valida: '+errors.map(p=>p.table+'/'+p.field+': '+p.code).join('; '));
   const image=encode(target),roundtrip=decode(image);
   audit.after=counts(roundtrip);
   for(const table of TABLES)if(audit.after[table]!==before[table]+added[table])fail('Rilettura BIN incompleta: '+table+'. Nessun file generato.');
+  for(const key of [...TABLES,'general','vfo','iddb']){
+    const changed=TABLES.includes(key)?preserved[key].some(old=>JSON.stringify(roundtrip[key].find(row=>row[key==='zones'?'slot':'number']===old.slot))!==old.value)
+      :JSON.stringify(roundtrip[key])!==preserved[key];
+    if(changed)fail('Rilettura BIN modifica dati preesistenti: '+key+'. Nessun file generato.');
+  }
+  audit.base_records_preserved=true;
   audit.validation=problems.map(problem);
   if(problems.some(p=>p.level==='warning'))audit.warnings.push('Il codeplug unito contiene avvisi di validazione: consulta validation nel rapporto di fusione.');
   return {format:'bin',filename:'DMRAnalyzer_Codeplug_unito.bin',bytes:image.bytes,audit};
+}
+
+// The editor recognises this manifest and validates the image SHA-256. It is
+// an edited codeplug image, not a physical-radio backup or a firmware restore.
+export async function bundle(result,extras={}){
+  if(result.format!=='bin')fail('Il pacchetto nativo RadioFoundry richiede una base BIN. Per YAML estrai e apri il file YAML.');
+  const manifest={format:'rfoundry-backup/1',created:new Date().toISOString(),radio:{board:null,name:'DMRAnalyzer codeplug'},firmware_now:{kind:'unknown'},codeplug_only:true,
+    origin:'Merged supplied codeplug image, not a physical-radio backup',
+    parts:[{file:result.filename,what:'spi-flash',addr:'0x00000000',size:result.bytes.length,sha256:await sha256(result.bytes),complete:false}],
+    notes:['Open in the RadioFoundry Codeplug Editor. Do not use flasher Restore.']};
+  const files={...extras,[result.filename]:result.bytes,'backup.json':JSON.stringify(manifest,null,2)};
+  return zip(Object.entries(files).map(([name,value])=>({name,data:typeof value==='string'?new TextEncoder().encode(value):value})));
 }

@@ -145,6 +145,7 @@ function identifierSites(r){return r.sites.map(s=>s===null?'?':s).join(', ')||'�
 function showIdentifier(r){
   const box=$('identifier-detail');box.replaceChildren(node('h3',(kindNames[r.kind]||r.kind)+' '+r.id+' · '+r.hex));
   box.append(node('p',(r.label||'Nessuna etichetta')+' · classificazione: '+r.classification_source),node('p','Attribuzione: '+r.attribution.map(s=>attributionNames[s]||s).join('; ')),node('p','Fonti: '+Object.entries(r.sources).map(([k,v])=>k+': '+count(v)).join('; ')));
+  if(r.evidence_level)box.append(node('p','Evidenza: '+r.evidence_level+'. '+(r.export_default?'Proposto per l’export secondo il tipo di indirizzo.':'Escluso dall’export predefinito; resta nel censimento.'),{className:'form-note'}));
   r.evidence.forEach(e=>box.append(node('p',e.file+' · Site '+(e.site===null?'?':e.site)+' · riga '+e.line+' · '+(e.timestamp||'orario assente')+' · '+e.integrity,{className:'form-note'})));
 }
 function renderIdentifiers(){
@@ -200,6 +201,8 @@ updateRecordLimits();
 const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);
 $('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Neighbor con CRC ricalcolato valido e identità sorgente coerente.'),node('p',count(badGrants)+' righe etichettate come grant con MSG completo falliscono il CRC. '+count(protectedCount)+' blocchi grant protetti o vendor restano non interpretati.'),node('p','Il CRC a 16 bit non esclude ogni falso positivo: vengono richieste ripetizione e identità sorgente coerente. Le evidenze JSON conservano file, riga e messaggio esadecimale.'));
 $('integrity').append(node('p',count((D.motorola_unverified||[]).reduce((a,e)=>a+e.count,0))+' messaggi Motorola senza MSG grezzo: conservati come diagnostica, senza trasformarli in Neighbor o canali verificati. Le identità SLC usano un CRC8 distinto dal CRC16 CSBK.'));
+const compressedIgnored=(D.identifier_diagnostics||[]).reduce((n,f)=>n+(f.ignored.compressed_destination||0),0);
+$('integrity').append(node('p',compressedIgnored+' destinazioni visualizzate (c) escluse come ID grezzi. I TG acquisiti dai campi a 24 bit con CRC valido restano utilizzabili. ID individuali, TG e destinazioni incerte restano distinti; una All Call locale non viene trasformata in 16777215.'));
 if(location.protocol==='file:')$('new-analysis').hidden=true;
 selectNetwork();
 
@@ -211,6 +214,8 @@ function configureCodeplug(){
     const box=node('fieldset',undefined,{className:'cp-network'}),legend=node('legend');
     const select=node('input',undefined,{id:'cp-net-'+i,type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
     const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
+    const networkLabel=node('label','Nome rete: '),networkName=node('input',undefined,{id:'cp-name-'+i,type:'text',value:DMRCodeplug.detectedName(p),maxLength:64,className:'cp-name'});
+    networkName.setAttribute('aria-label','Nome rete '+p.key);networkLabel.append(networkName);box.append(networkLabel,node('p','Identità rilevata: '+DMRCodeplug.detectedName(p)+'. Il nome è modificabile; MODEL/NET restano quelli acquisiti. RadioFoundry conserva fino a 16 byte UTF-8.',{className:'form-note'}));
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
@@ -234,6 +239,15 @@ function configureCodeplug(){
         lcn.setAttribute('aria-label','LCN '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
         const rx=node('input',undefined,{id:'cp-rx-'+i+'-'+s.site+'-'+j,type:'number',min:0,step:'0.00001',className:'cp-rx',value:r.rxHz?r.rxHz/1e6:'',placeholder:'RX non determinata'});
         rx.setAttribute('aria-label','RX MHz '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
+        const tx=node('input',undefined,{id:'cp-tx-'+i+'-'+s.site+'-'+j,type:'number',min:'0.00001',step:'0.00001',className:'cp-tx',value:r.rxHz?r.rxHz/1e6:'',placeholder:'TX obbligatoria'});
+        tx.setAttribute('aria-label','TX MHz '+p.key+' Site '+s.site+' riga '+j);tx.dataset.rowId=r.id;
+        let previousRX=rx.value;
+        rx.addEventListener('input',()=>{if(tx.value===previousRX||tx.value==='')tx.value=rx.value;previousRX=rx.value;});
+        const txField=node('div');txField.append(tx,node('small','TX=RX: segnaposto RX-only se uplink non noto.',{className:'cp-evidence'}));
+        const role=node('select',undefined,{id:'cp-role-'+i+'-'+s.site+'-'+j,className:'cp-role'});role.dataset.rowId=r.id;
+        [['control','Controllo'],['traffic','Traffico']].forEach(([value,text])=>role.append(node('option',text,{value})));role.value=r.control?'control':'traffic';
+        role.setAttribute('aria-label','Ruolo LCN '+p.key+' Site '+s.site+' riga '+j);
+        const roleField=node('div');roleField.append(role,node('small','Rilevato: '+(r.control?support.referenceLabel:'Traffico'),{className:'cp-evidence'}));
         const lcnField=node('div'),rxField=node('div');lcnField.append(lcn);rxField.append(rx);
         const evidence=node('small',undefined,{className:'cp-evidence'}),rxEvidence=node('small',undefined,{className:'cp-evidence'});
         const refreshEvidence=()=>{
@@ -253,7 +267,7 @@ function configureCodeplug(){
           if(validCC(r.cc))input.addEventListener('input',()=>{hint.textContent=input.value!==''&&Number(input.value)!==r.cc?'Manuale':'Rilevato LCN';});
           else{inherit.push({input,hint});input.addEventListener('input',refresh);}
         }
-        const cells=[siteLabel,r.control?support.referenceLabel:'Traffico',lcnField,rxField,input,hint];
+        const cells=[siteLabel,support.tier3?roleField:(r.control?support.referenceLabel:'Traffico'),lcnField,rxField,txField,input,hint];
         // Stable row identity survives edits of both LCN and frequency.
         lcn.dataset.rowId=r.id;rx.dataset.rowId=r.id;input.dataset.rowId=r.id;
         if(support.mode==='conventional'){
@@ -265,7 +279,7 @@ function configureCodeplug(){
       });
       refresh();
     });
-    if(rows.length)choices.append(table(['Sito / Usa','Tipo','LCN','RX MHz','Color Code','Origine CC',...(support.mode==='conventional'?['Slot RX']:[])],rows));
+    if(rows.length)choices.append(table(['Sito / Usa','Tipo','LCN','RX MHz','TX MHz','Color Code','Origine CC',...(support.mode==='conventional'?['Slot RX']:[])],rows));
     else choices.append(node('p','Nessun canale di sito disponibile.',{className:'form-note'}));
     box.append(choices);
     if(support.tier3){
@@ -275,7 +289,7 @@ function configureCodeplug(){
       const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
       const cl=node('label','Categoria radio: ');cl.append(category);controls.append(cl);box.append(controls);
     }
-    box.append(node('p','LCN, RX MHz e CC modificabili anche quando non determinati. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
+    box.append(node('p','LCN, RX, TX e CC modificabili anche quando non determinati. Controllo equivale alla spunta nel Codeplug Editor; traffico alla casella vuota. Massimo 4 controlli e 8 LCN per sistema; almeno un controllo. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
     select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});return box;
   }));
   limitRecords($('codeplug-networks'),CP.networks.length);updateRecordLimits();
@@ -288,16 +302,17 @@ function codeplugSelection(){
     const channelEdits=Array.from(box.querySelectorAll('.cp-row-select')).filter(c=>sites.includes(Number(c.dataset.site))).map(c=>{
       const fields=Array.from(box.querySelectorAll('[data-row-id]')).filter(f=>f.dataset.rowId===c.dataset.rowId);
       const slot=fields.find(f=>f.classList.contains('cp-slots'));
+      const tx=fields.find(f=>f.classList.contains('cp-tx')),role=fields.find(f=>f.classList.contains('cp-role'));
       const lcn=fields.find(f=>f.classList.contains('cp-channel')),rx=fields.find(f=>f.classList.contains('cp-rx')),cc=fields.find(f=>f.classList.contains('cp-master-cc')||f.classList.contains('cp-lcn-cc'));
-      return {id:c.dataset.rowId,enabled:c.checked,...(slot?{slots:slot.value==='both'?[1,2]:[Number(slot.value)]}:{}),channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
+      return {id:c.dataset.rowId,enabled:c.checked,...(slot?{slots:slot.value==='both'?[1,2]:[Number(slot.value)]}:{}),...(role?{control:role.value==='control'}:{}),txHz:tx.value===''?null:Math.round(Number(tx.value)*1e6),channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
         ...(cc.value!==''&&(cc.dataset.original===''||Number(cc.value)!==Number(cc.dataset.original))?{colorCode:Number(cc.value)}:{})};
     });
-    return {key:CP.networks[i].key,sites,...($('cp-category-'+i)?{category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
+    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,sites,...($('cp-category-'+i)?{category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
       siteColorCodes:edited('.cp-master-cc').filter(c=>channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
       channelColorCodes:edited('.cp-lcn-cc').filter(c=>c.dataset.channel!==''&&c.dataset.rxHz!==''&&channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
 }
-function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,monitor:$('cp-monitor').checked};}
+function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,weakIdentifiers:$('cp-weak-identifiers').checked,monitor:$('cp-monitor').checked};}
 function updateCodeplugTarget(){
   const selected=Array.from(document.querySelectorAll('.cp-net:checked')).map(c=>CP.networks[Number(c.dataset.index)]);
   const unsupported=selected.filter(p=>!DMRCodeplug.targetSupport(p).supported),button=$('cp-yaml');
@@ -313,18 +328,27 @@ function checkCodeplug(){
   const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
   const conventional=result.audit.filter(a=>a.mode==='conventional');
   $('cp-status').replaceChildren(node('h3',result.ready?'Codeplug RX pronto per l’importazione'+(result.audit.some(a=>a.mode==='conventional')?' · include DMR convenzionale':''):result.unsupported.length?'Selezione non compatibile con RadioFoundry':'Codeplug da completare'),...conventional.map(a=>node('p',a.network+': '+a.carriers.length+' portanti → '+a.channels.length+' canali DMR · '+a.zones+' zone · '+a.talkgroups+' TG · '+a.group_lists+' liste RX.')),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
-  limitRecords($('cp-status'),result.errors.length+result.warnings.length+conventional.length);
+  let statusRecords=result.errors.length+result.warnings.length+conventional.length;
+  result.audit.filter(a=>a.identifiers).forEach(a=>{
+    const ids=a.identifiers;
+    $('cp-status').append(node('p',a.name+': '+ids.tg.length+' TG/All Call · '+ids.radios.length+' contatti individuali · '+ids.excluded.length+' identificativi esclusi. Le TGL contengono solo destinazioni di gruppo.'));
+    ids.excluded.slice(0,50).forEach(r=>$('cp-status').append(node('p',r.id+': '+r.reason,{className:'form-note'})));
+    if(ids.excluded.length>50)$('cp-status').append(node('p','Altre '+(ids.excluded.length-50)+' esclusioni nel rapporto Verifica.json del pacchetto.',{className:'form-note'}));
+    statusRecords+=1+Math.min(ids.excluded.length,50)+(ids.excluded.length>50?1:0);
+  });
+  limitRecords($('cp-status'),statusRecords);
   return result;
 }
 function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),export_target:{name:'RadioFoundry · Tier III e DMR convenzionale',networks:selection.map(s=>({key:s.key,...DMRCodeplug.targetSupport(CP.networks.find(p=>p.key===s.key))}))},networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
 $('cp-preview').onclick=checkCodeplug;
+$('cp-manual').onclick=()=>{const r=checkCodeplug();if(r.ready)download('Aggiunta_manuale_RadioFoundry.md',[DMRCodeplug.instructions(r)],'text/markdown;charset=utf-8');};
 $('cp-profile').onclick=()=>download('DMRAnalyzer_Profili_selezionati.json',[JSON.stringify(selectedProfiles(),null,2)],'application/json');
 $('cp-yaml').onclick=()=>{const r=checkCodeplug();if(r.ready)download('DMRAnalyzer_RadioFoundry_RX.yaml',[r.yaml],'text/yaml;charset=utf-8');};
 $('cp-bundle').onclick=()=>{
   const result=checkCodeplug();
   const entries={'Network_Profile.json':JSON.stringify(selectedProfiles(),null,2),'Verifica.json':JSON.stringify({target:'RadioFoundry',...result,document:undefined,yaml:undefined},null,2),
     'LEGGIMI.txt':(result.ready?(result.audit.some(a=>a.mode==='conventional')?'Include reti esportate come DMR convenzionale RX: nessun inseguimento trunking Capacity Plus/Connect Plus. Ogni slot genera un canale; più TG generano liste RX.\n':'')+'Importa RadioFoundry_RX.yaml tramite Open File nel Codeplug Editor. E un profilo SOLO ASCOLTO.\nL’importazione sostituisce le tabelle dell’editor: conserva prima una copia del codeplug aperto.\nK/PSN, frequenze TX, Radio ID proprio e RoIP non sono ricavati dai log. I Key ID voce restano diagnostica.\nLe mappe provvisorie richiedono verifica; un’importazione corretta non certifica compatibilita via radio.\n':'Nessun YAML RadioFoundry generato.\n'+result.errors.join('\n')+'\n\nNetwork_Profile.json conserva dati acquisiti, correzioni manuali e selezione delle righe. Verifica.json riporta il motivo del blocco.\n')};
-  if(result.ready)entries['RadioFoundry_RX.yaml']=result.yaml;
+  if(result.ready){entries['RadioFoundry_RX.yaml']=result.yaml;entries['Aggiunta_manuale_RadioFoundry.md']=DMRCodeplug.instructions(result);}
   download('DMRAnalyzer_Codeplug.zip',zip(entries),'application/zip');
 };
 configureCodeplug();
@@ -385,12 +409,18 @@ $('cp-merge-preview').onclick=previewCodeplugMerge;
 $('cp-merge-download').onclick=()=>{
   const result=previewCodeplugMerge();if(result)download(result.filename,[result.bytes||result.text],result.format==='bin'?'application/octet-stream':'text/yaml;charset=utf-8');
 };
-$('cp-merge-bundle').onclick=()=>{
+$('cp-merge-bundle').onclick=async()=>{
   const result=previewCodeplugMerge();if(!result)return;
   const entries={[result.filename]:result.bytes||result.text,'Fusione.json':JSON.stringify(result.audit,null,2),
     'Reti_aggiunte.json':JSON.stringify(selectedProfiles(),null,2),
     'LEGGIMI.txt':'Apri '+result.filename+' in RadioFoundry con Open File. Contiene la base e le aggiunte selezionate.\nConserva una copia del codeplug originale. Le nuove reti sono RX-only; le impostazioni dei canali preesistenti restano quelle della base.\nLa base BIN conserva l’immagine nativa; la base YAML mantiene i dati del file, nei limiti del formato e dell’importatore RadioFoundry.\nFusione.json riepiloga conteggi, rinomine e avvisi senza esportare credenziali.\n'};
-  download('DMRAnalyzer_Fusione.zip',zip(entries),'application/zip');
+  const additions=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
+  entries['Aggiunta_manuale_RadioFoundry.md']=DMRCodeplug.instructions(additions);
+  entries['Verifica.json']=JSON.stringify({...additions,document:undefined,yaml:undefined},null,2);
+  try{
+    if(result.format==='bin')entries['LEGGIMI.txt']+='Apri direttamente questo ZIP nel Codeplug Editor RadioFoundry. Contiene un’immagine di codeplug modificata, non un backup fisico completo: non usare Restore del flasher.\n';
+    download('DMRAnalyzer_Fusione.zip',result.format==='bin'?[await DMRMerge.bundle(result,entries)]:zip(entries),'application/zip');
+  }catch(e){$('cp-merge-status').append(node('p','Pacchetto non generato: '+e.message,{className:'error'}));}
 };
 clearCodeplugBase();
 

@@ -94,6 +94,7 @@ class FileCensus:
         self.name, self.frequency_hz = name, frequency_hz
         self.entries = {}
         self.bad_messages = 0
+        self.ignored = collections.Counter()
         self.voice_keys = {}
 
     def ingest(self, source, destination, kind, evidence, origin, event_id=None, hz=None, lcn=None, timeslot=None, all_call=False):
@@ -155,8 +156,12 @@ class FileCensus:
             item['observations'] += 1
         target = row.get('TO', '')
         if not target:
-            found = re.search(r'\bTO:(\d+)\b', detail)
+            found = re.search(r'\bTO:(\d+(?:\(c\))?)', detail, re.I)
             target = found[1] if found else ''
+        compressed = re.search(r'\bTO:(\d+)\(c\)', detail, re.I)
+        if re.search(r'\(c\)', str(target), re.I) or (compressed and number(target) == number(compressed[1])):
+            self.ignored['compressed_destination'] += 1
+            target = None
         # The structured event type is authoritative. A Data Packet payload or
         # free text containing GROUP must not change its address namespace.
         kind = destination_kind(event)
@@ -170,7 +175,7 @@ class FileCensus:
                     timeslot=int(ts[1]) if ts else None, all_call='ALL CALL' in event.upper())
 
     def decoded(self, line, line_no, status, crc_valid):
-        if status != 'PASSED' or 'MULTI-BLOCK' in line:
+        if status != 'PASSED' or 'MULTI-BLOCK' in line or re.search(r'CRC[- ]ERROR', line, re.I):
             return
         ev = {'file': self.name, 'line': line_no, 'timestamp': line[:15], 'decoder_status': status}
         raw = RAW.search(line)
@@ -198,12 +203,18 @@ class FileCensus:
             # Advantage TG fields are compressed 10-bit values: never treat them
             # as complete 24-bit TG IDs without a verified expansion rule.
             return
-        if 'FLC ' not in line or not any(t in line for t in ('GROUP VOICE CHANNEL USER', 'UNIT-TO-UNIT VOICE CHANNEL USER')):
+        flc = 'FLC ' in line and any(t in line for t in ('GROUP VOICE CHANNEL USER', 'UNIT-TO-UNIT VOICE CHANNEL USER'))
+        rendered_grant = not raw and bool(re.search(r'\b(?:TALKGROUP|PRIVATE|BROADCAST TALKGROUP|DUPLEX PRIVATE) (?:VOICE|DATA) CHANNEL GRANT\b', line)) and 'PROTECTED' not in line
+        if not (flc or rendered_grant):
             return
-        src, dst = re.search(r'\bFM:(\d+)\b', line), re.search(r'\bTO:(\d+)\b', line)
+        src, dst = re.search(r'\bFM:(\d+(?:\(c\))?)', line, re.I), re.search(r'\bTO:(\d+(?:\(c\))?)', line, re.I)
+        if dst and '(c)' in dst[1].lower():
+            self.ignored['compressed_destination'] += 1
         if src or dst:
             ev['integrity'] = 'decoder_passed_not_rechecked'
-            self.ingest(src[1] if src else None, dst[1] if dst else None, destination_kind(line), ev, 'decoded_passed')
+            lcn = re.search(r'\bLCN:(\d+)\b', line) if rendered_grant else None
+            self.ingest(src[1] if src else None, dst[1] if dst else None, destination_kind(line), ev, 'decoded_passed',
+                        lcn=int(lcn[1]) if lcn else None)
 
 
 def inventory_network(key):
@@ -261,6 +272,13 @@ def serial(entry):
     result['peers'] = [{'kind': k, 'id': n} for k,n in sorted(entry['peers'])]
     result['sources'] = dict(result['sources'])
     result['hex'] = f'0x{result["id"]:06X}'
+    # A single decoder-only FLC can contain an unverified bit error. Preserve it
+    # in the inventory, but do not silently create a new destination in a radio.
+    src = result['sources']
+    level = ('crc16_raw' if src.get('decoded_crc16') else 'event_logger' if src.get('call_events')
+             else 'repeated_decoder' if src.get('decoded_passed', 0) >= 3 else 'unconfirmed_decoder')
+    result['evidence_level'] = level
+    result['export_default'] = result['kind'] in ('talkgroup', 'radio') and level != 'unconfirmed_decoder'
     return result
 
 
@@ -352,6 +370,7 @@ def attach(networks, files, contexts, options):
                                      'unknown_destinations': sum(e['kind']=='destination' for e in rows)},
                          'warnings': ['Osservazioni = righe/messaggi, non chiamate. Eventi distinti = EVENT_ID deduplicati per file e identificativo; non sommare fra ID/TG.',
                                       'ALL deduplica gli identificativi fra siti della stessa rete. Gli ID uguali in reti diverse restano separati.',
+                                      'I TO marcati (c) sono compressi: non esportati come ID grezzi. I TG recuperati dai campi a 24 bit con CRC valido restano nel censimento.',
                                       'call_events e FLC PASSED sono dati del logger, non verifiche indipendenti del CRC. Le attribuzioni manuali e per correlazione restano esplicite.']}
         net['observed_voice_keys'] = security[net['key']]
     return networks
