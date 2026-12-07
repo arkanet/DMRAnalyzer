@@ -44,7 +44,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_rendered_data_grant_without_msg_is_candidate_not_crc_verified_topology(self):
         line='20260101 120020,PASSED,CC:1 PRIVATE DATA CHANNEL GRANT FM:1234 TO:16776416 LCN:24 CHANID:49'
-        net=analyze(self.capture(line))['networks'][0]
+        net=analyze(self.capture('\n'.join([line]*3)))['networks'][0]
         candidate=next(r for r in net['traffic'] if r['channel']==24)
         self.assertIn(candidate['tag'],('P','U'))
         self.assertEqual(candidate['status'],'logger_grant_frequency_not_received')

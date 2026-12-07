@@ -17,6 +17,7 @@ def make_profiles(data):
                        'radio_ids': [r['id'] for r in rows if r['kind']=='radio' and n['site'] in r['sites']]}
                       for n in net['nodes']],
             'traffic_channels': net.get('channels',net['traffic']), 'frequency_plan': net['plan'],
+            'interpolation': net.get('interpolation'), 'classification_confidence': net.get('classification_confidence'),
             'talkgroups': [r for r in rows if r['kind']=='talkgroup'],
             'contacts': [r for r in rows if r['kind']=='radio'],
             'unclassified_destinations': [r for r in rows if r['kind']=='destination'],

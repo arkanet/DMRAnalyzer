@@ -9,7 +9,7 @@ import re
 from .errors import AnalysisError
 
 MAX_IDENTIFIERS = 100_000
-NETWORK = re.compile(r'(?:TINY|SMALL|LARGE|HUGE|CONNECT_PLUS|CAPACITY_PLUS):[A-Z0-9_-]{1,32}$')
+NETWORK = re.compile(r'(?:TINY|SMALL|LARGE|HUGE|CONNECT_PLUS|CAPACITY_PLUS|TIER_II):[A-Z0-9_-]{1,32}$')
 RAW = re.compile(r'(?:MSG:| )([0-9A-F]{24})$')
 STANDARD_ALL = {0xFFFFFF: ('all_call_system', 'All Call sistema'),
                 0xFFFFFE: ('all_call_zone', 'All Call zona / sottoinsieme'),
@@ -97,7 +97,7 @@ class FileCensus:
         self.ignored = collections.Counter()
         self.voice_keys = {}
 
-    def ingest(self, source, destination, kind, evidence, origin, event_id=None, hz=None, lcn=None, timeslot=None, all_call=False):
+    def ingest(self, source, destination, kind, evidence, origin, event_id=None, hz=None, lcn=None, timeslot=None, all_call=False, weight=1):
         source, destination = number(source), number(destination)
         addresses = {}
         if source and source < 0xFFFFFD:
@@ -115,8 +115,8 @@ class FileCensus:
                 self.entries[key] = {**empty_entry(k, ident), 'receiver_hz': receiver, '_events': set()}
             e = self.entries[key]
             e['roles'].update(roles)
-            e['observations'] += 1
-            e['sources'][origin] += 1
+            e['observations'] += weight
+            e['sources'][origin] += weight
             if event_id is not None:
                 e['_events'].add(event_id)
                 if len(e['_events']) > 500_000:
@@ -203,7 +203,7 @@ class FileCensus:
             # Advantage TG fields are compressed 10-bit values: never treat them
             # as complete 24-bit TG IDs without a verified expansion rule.
             return
-        flc = 'FLC ' in line and any(t in line for t in ('GROUP VOICE CHANNEL USER', 'UNIT-TO-UNIT VOICE CHANNEL USER'))
+        flc = 'FLC ' in line and any(t in line for t in ('GROUP VOICE CHANNEL USER', 'UNIT-TO-UNIT VOICE CHANNEL USER', 'CAP+ ENCRYPTED VOICE CHANNEL USER'))
         rendered_grant = not raw and bool(re.search(r'\b(?:TALKGROUP|PRIVATE|BROADCAST TALKGROUP|DUPLEX PRIVATE) (?:VOICE|DATA) CHANNEL GRANT\b', line)) and 'PROTECTED' not in line
         if not (flc or rendered_grant):
             return
@@ -213,7 +213,7 @@ class FileCensus:
         if src or dst:
             ev['integrity'] = 'decoder_passed_not_rechecked'
             lcn = re.search(r'\bLCN:(\d+)\b', line) if rendered_grant else None
-            self.ingest(src[1] if src else None, dst[1] if dst else None, destination_kind(line), ev, 'decoded_passed',
+            self.ingest(src[1] if src else None, dst[1] if dst else None, ('talkgroup' if 'CAP+ ENCRYPTED VOICE CHANNEL USER' in line else destination_kind(line)), ev, 'decoded_passed',
                         lcn=int(lcn[1]) if lcn else None)
 
 
@@ -275,15 +275,16 @@ def serial(entry):
     # A single decoder-only FLC can contain an unverified bit error. Preserve it
     # in the inventory, but do not silently create a new destination in a radio.
     src = result['sources']
-    level = ('crc16_raw' if src.get('decoded_crc16') else 'event_logger' if src.get('call_events')
+    level = ('crc16_raw' if src.get('decoded_crc16') else 'ras_correlated' if src.get('ras_correlated', 0) >= 3 else 'event_logger' if src.get('call_events')
              else 'repeated_decoder' if src.get('decoded_passed', 0) >= 3 else 'unconfirmed_decoder')
     result['evidence_level'] = level
     result['export_default'] = result['kind'] in ('talkgroup', 'radio') and level != 'unconfirmed_decoder'
     return result
 
 
-def attach(networks, files, contexts, options):
+def attach(networks, files, contexts, options, carrier_contexts=None):
     """Resolve file attribution first, then aggregate per site and once per network."""
+    carrier_contexts = carrier_contexts or {}
     lookup = {n['key']: n for n in networks}
     received, mapped = collections.defaultdict(set), collections.defaultdict(set)
     for net in networks:
@@ -305,7 +306,7 @@ def attach(networks, files, contexts, options):
         if verified and explicit and next(iter(explicit)) != verified:
             raise AnalysisError('Associazione sorgente in conflitto con l’identità ricevuta nel log.')
         if f.voice_keys:
-            context = verified or (next(iter(explicit)) if explicit else None)
+            context = verified or (next(iter(explicit)) if explicit else carrier_contexts.get(f.name))
             if context is None and len(received[f.frequency_hz]) == 1:
                 context = next(iter(received[f.frequency_hz]))
             if context is None and not received[f.frequency_hz] and len(mapped[f.frequency_hz]) == 1:
@@ -321,6 +322,9 @@ def attach(networks, files, contexts, options):
             elif explicit:
                 key, site = next(iter(explicit))
                 attributed = 'user'
+            elif f.name in carrier_contexts:
+                key, site = carrier_contexts[f.name]
+                attributed = 'carrier_file'
             elif len(received[entry['receiver_hz']]) == 1:
                 key, site = next(iter(received[entry['receiver_hz']]))
                 attributed = 'received_frequency'

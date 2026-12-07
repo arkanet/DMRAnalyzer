@@ -16,6 +16,7 @@ import zipfile
 from . import __version__
 from .mototrbo import FileCollector, build_networks, capmax_updates
 from . import census
+from .recognition import FileEvidence, dominant as dominant_value, tier2_network
 from .errors import AnalysisError
 
 MAX_UPLOAD = 128 * 1024 * 1024
@@ -95,8 +96,8 @@ def validate_options(options: dict | None) -> dict:
         try:
             key, site, channel = row["network"], int(row["site"]), int(row["channel"])
             hz = Decimal(str(row["frequency_mhz"])) * 1_000_000
-            if (not isinstance(key, str) or not re.fullmatch(r"(?:CAPACITY_PLUS|CONNECT_PLUS):[A-Z0-9_-]{1,32}", key)
-                    or not 0 <= site <= 255 or not 1 <= channel <= (15 if key.startswith("CONNECT_PLUS:") else 8)
+            if (not isinstance(key, str) or not re.fullmatch(r"(?:CAPACITY_PLUS|CONNECT_PLUS|TINY|SMALL|LARGE|HUGE):[A-Z0-9_-]{1,32}", key)
+                    or not 0 <= site <= (1023 if key.startswith(("TINY:","SMALL:","LARGE:","HUGE:")) else 255) or not 1 <= channel <= (4094 if key.startswith(("TINY:","SMALL:","LARGE:","HUGE:")) else 15 if key.startswith("CONNECT_PLUS:") else 8)
                     or hz != hz.to_integral_value() or not 1_000_000 <= hz <= 2_000_000_000):
                 raise ValueError()
             ident = key, site, channel
@@ -104,7 +105,7 @@ def validate_options(options: dict | None) -> dict:
                 raise ValueError()
             mapping[ident] = int(hz)
         except (KeyError, ValueError, TypeError, InvalidOperation, OverflowError):
-            raise AnalysisError("Mappa Motorola non valida o in conflitto: rete; sito; LCN 1–8 Capacity Plus o 1–15 Connect Plus; RX MHz.") from None
+            raise AnalysisError("Mappa canali non valida o in conflitto: rete; sito; LCN (1–4094 Tier III, 1–8 Capacity Plus, 1–15 Connect Plus); RX MHz.") from None
     options["channel_frequencies"] = mapping
     if options.get("frequency_mhz") not in (None, ""):
         try:
@@ -169,6 +170,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     inventories, observed, neighbors, standard_grants, motorola_observed = [], [], [], [], []
     motorola_unverified = []
     census_files, census_contexts = [], {}
+    extra_files, extra_results = [], []
     excluded = collections.Counter()
     excluded_examples, protected, grant_checks = [], {}, collections.Counter()
     expected_bytes = 0
@@ -188,6 +190,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             motorola = FileCollector(name, inv["frequency_hz"], options.get("capacity_plus_group"))
             identifiers = census.FileCensus(name, inv["frequency_hz"])
             census_files.append(identifiers)
+            extra = FileEvidence(name, inv["frequency_hz"])
+            extra_files.append(extra)
             with opener() as stream:
                 iterator = iter(_lines(stream))
                 first_line = next(iterator, "")
@@ -217,6 +221,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     if "SYNC LOSS" in line:
                         inv["sync_loss"] += 1
                         continue
+                    extra.feed(line, line_no, stamp[1], crc_valid)
                     motorola.feed(line, line_no, stamp[1], crc_valid)
                     identifiers.decoded(line, line_no, stamp[1], crc_valid)
                     if not any(t in line for t in ("ALOHA", "NEIGHBOR", "ANNOUNCEMENT", "CSBK", "CHANNEL GRANT")):
@@ -312,6 +317,43 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 motorola_observed.append(motorola_result)
                 family, number, site = motorola_result["identity"]
                 census_contexts[name] = (f"{family}:{number}", site)
+            additional = extra.finish()
+            if additional:
+                ident = additional["identity"]
+                aloha_identity = dominant_value(identities)
+                if aloha_identity is not None and aloha_identity != ident:
+                    excluded['slc_aloha_identity_conflict'] += 1
+                    continue
+                extra_results.append(additional)
+                if aloha_identity is None:
+                    fids = additional["ras_fids"]
+                    brand = "Capacity Max Tier III Trunking" if fids.get(16) else "Hytera Tier III Trunking" if fids.get(8) or fids.get(104) else "Tier III Trunking"
+                    observed.append({"identity": ident, "frequency_hz": inv["frequency_hz"], "brand": brand,
+                        "cc": additional["cc"], "aloha_crc_valid": 0, "file": name,
+                        "modes": ["Advantage"] if fids.get(16) else [], "access": additional["ras_access"],
+                        "aloha_fids": {}, "role": additional["role"], "slc_crc_valid": additional["slc_crc_valid"],
+                        "identity_evidence": additional["identity_evidence"], "ras_evidence": additional["ras_evidence"]})
+                    census_contexts[name] = (f"{ident[0]}:{ident[1]}", ident[2])
+                    # Text Neighbor needs repeated evidence and a received source identity.
+                    for entry in extra.neighbors.values():
+                        if entry["src"] != ident or entry["dst"][:2] != ident[:2] or entry["count"] < 3:
+                            continue
+                        rivals = [r["count"] for r in extra.neighbors.values() if r["src"] == ident and r["dst"] == entry["dst"]]
+                        if entry["count"] / sum(rivals) >= .9:
+                            neighbors.append(entry)
+                    destinations = collections.Counter()
+                    for (_, dst, kind, _, _), entry in extra.grants.items():
+                        destinations[dst, kind] += entry['count']
+                    for (src, dst, kind, channel, slot), entry in extra.grants.items():
+                        if destinations[dst, kind] >= 3 and additional["ras_evidence"]:
+                            identifiers.ingest(src, dst, kind, entry["evidence"], "ras_correlated", lcn=channel, timeslot=slot, weight=entry["count"])
+                            g = grants_local.setdefault((channel, "ras_correlated_grant"), {"channel":channel,"kind":"ras_correlated_grant",
+                                "count":0,"timeslots":[],"example":entry["evidence"]})
+                            g['count'] += entry['count']
+                            g['timeslots'] = sorted(set(g['timeslots']) | {slot})
+                    for entry in grants_local.values():
+                        standard_grants.append({**entry, "source_identity": ident})
+                    continue
             total = sum(identities.values())
             if not identities:
                 if not motorola_result:
@@ -329,7 +371,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                    "cc": cc_counts[ident].most_common(1)[0][0] if cc_counts[ident] else None,
                    "aloha_crc_valid": count, "file": name, "modes": sorted(capmax_modes),
                    "access": [{"par": p, "registration_required": bool(r), "count": c} for (p,r),c in sorted(access_counts[ident].items())],
-                   "aloha_fids": dict(aloha_fids[ident])}
+                   "aloha_fids": dict(aloha_fids[ident]), "role": "control"}
             observed.append(obs)
             census_contexts[name] = (f"{ident[0]}:{ident[1]}", ident[2])
             for entry in nb_local.values():
@@ -340,7 +382,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             for entry in grants_local.values():
                 standard_grants.append({**entry, "source_identity": ident})
 
-    if not observed and not motorola_observed and not any(f.entries for f in census_files):
+    if not observed and not motorola_observed and not any(f.entries for f in census_files) and not any(f.dmr >= 3 for f in extra_files):
         raise AnalysisError("Nessun controllo o sito identificato con almeno 3 messaggi coerenti e CRC valido (ALOHA Tier III, SLC Connect Plus/Capacity Plus o Neighbor Capacity Plus). Carica i decoded_messages con MSG grezzi, non soltanto call_events.")
     networks = []
     group_keys = sorted({o["identity"][:2] for o in observed})
@@ -353,7 +395,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
         site_ids = sorted({o["identity"][2] for o in obs} | {n["dst"][2] for n in nb})
         dominant = {}
         for site in site_ids:
-            frequencies = collections.Counter(o["frequency_hz"] for o in obs if o["identity"][2] == site and o["frequency_hz"])
+            frequencies = collections.Counter(o["frequency_hz"] for o in obs if o["identity"][2] == site and o.get("role", "control") == "control" and o["frequency_hz"])
             dominant[site] = frequencies
         native_idx, hytera_idx = {}, {}
         for site in site_ids:
@@ -400,11 +442,15 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 hz, tag = None, "U"
                 warnings.append(f"Site {site}: ricevuto su più frequenze; nessun controllo unico viene scelto automaticamente.")
             nodes.append({"site": site, "channel": channel, "channel_status": "candidate" if use_hytera else "announced" if channel is not None else "unknown",
-                          "freq_hz": hz, "freq_mhz": mhz(hz), "tag": tag, "received_frequencies": known_hz,
+                          "freq_hz": hz, "freq_mhz": mhz(hz), "tag": tag, "received_frequencies": sorted({o["frequency_hz"] for o in local if o["frequency_hz"]}),
+                          "control_frequencies": known_hz, "control_received": bool(known_hz),
                           "cc": collections.Counter(o["cc"] for o in local if o["cc"] is not None).most_common(1)[0][0] if any(o["cc"] is not None for o in local) else None,
                           "aloha_crc_valid": sum(o["aloha_crc_valid"] for o in local), "brand": local[0]["brand"] if local else obs[0]["brand"],
                           "announced_by": sorted({n["src"][2] for n in nb if n["dst"][2] == site}), "outgoing": sorted({n["dst"][2] for n in nb if n["src"][2] == site}),
                           "received": bool(local)})
+            nodes[-1]["slc_crc_valid"] = sum(o.get("slc_crc_valid", 0) for o in local)
+            nodes[-1]["identity_evidence"] = [o["identity_evidence"] for o in local if o.get("identity_evidence")][:4]
+            nodes[-1]["ras_evidence"] = [e for o in local for e in o.get("ras_evidence", [])][:4]
             nodes[-1]["access"] = [a for o in local for a in o["access"]]
             fids = collections.Counter()
             for o in local:
@@ -417,6 +463,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             edges.append({"source": source, "destination": target, "count": sum(e["count"] for e in entries),
                           "channel": index[target]["channel"], "freq_mhz": index[target]["freq_mhz"], "tag": index[target]["tag"],
                           "native_channels": sorted({e["native"] for e in entries}), "p2": sorted({e["p2"] for e in entries}),
+                          "crc16_count": sum(e["count"] for e in entries if e.get("integrity") != "logger_repeated"),
+                          "integrity": "logger_repeated" if all(e.get("integrity") == "logger_repeated" for e in entries) else "CRC16",
                           "evidence": [e["example"] for e in entries][:4]})
         traffic = []
         for grant in standard_grants:
@@ -426,7 +474,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             traffic.append({"site": grant["source_identity"][2], "channel": grant["channel"], "count": grant["count"], "freq_mhz": mhz(hz),
                             "tag": "P" if hz else "U", "status": grant["kind"] + "_frequency_not_received",
                             "role": "traffic", "timeslots": grant.get("timeslots", []), "evidence": grant["example"]})
-        networks.append({"key": key, "model": model, "network": net, "brand": obs[0]["brand"], "profile": "hytera-experimental" if use_hytera else "standard",
+        networks.append({"key": key, "model": model, "network": net, "brand": next((o["brand"] for o in obs if "Capacity Max" in o["brand"] or "Hytera" in o["brand"]), obs[0]["brand"]), "profile": "hytera-experimental" if use_hytera else "standard",
                          "protocol": "CAPACITY_MAX" if any("Capacity Max" in o["brand"] for o in obs) else "TIER_III",
                          "modes": sorted({m for o in obs for m in o["modes"]}),
                          "nodes": nodes, "edges": edges, "traffic": traffic, "channels": traffic, "plan": plan, "warnings": warnings})
@@ -434,14 +482,29 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     for net in networks:
         if net["model"] in ("CAPACITY_PLUS", "CONNECT_PLUS") and options.get("plan") and options.get("plan_network", net["key"]) == net["key"]:
             net["warnings"].append("Piano lineare ignorato per questa famiglia Motorola: usa una mappa LCN/frequenza specifica per sito.")
-    census.attach(networks, census_files, census_contexts, options)
+    from .correlation import enrich
+    enrich(networks, extra_results, options, fit_plan, plan_frequency, mhz)
+    occupied = {hz for n in networks for node in n["nodes"] for hz in node["received_frequencies"]}
+    local = collections.Counter()
+    carrier_contexts = {}
+    for f in extra_files:
+        if f.hz and f.hz not in occupied and f.dmr >= 3 and f.trunk_markers < 3:
+            cc = dominant_value(f.cc)
+            if cc is not None:
+                local[f.hz, cc] += f.dmr
+                carrier_contexts[f.name] = (f'TIER_II:FREQ-{f.hz}-CC-{cc}', 0)
+    for (hz, cc), count in sorted(local.items()):
+        networks.append(tier2_network(hz, cc, count))
+    census.attach(networks, census_files, census_contexts, options, carrier_contexts)
+    if not networks:
+        raise AnalysisError("Nessun controllo, sito o portante DMR riconoscibile con evidenze sufficienti.")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
     return {"schema_version": 3, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
             "input_sha256": digest, "unpacked_bytes": expected_bytes, "networks": networks, "files": inventories,
             "summary": {"networks": len(networks), "messages": sum(f["messages"] for f in inventories),
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
-                        "neighbor_crc_valid": sum(e["count"] for n in networks for e in n["edges"])},
+                        "neighbor_crc_valid": sum(e.get("crc16_count", e["count"]) for n in networks for e in n["edges"])},
             "excluded": dict(excluded), "excluded_examples": excluded_examples,
             "identifier_diagnostics": [{"file": f.name, "ignored": dict(f.ignored)} for f in census_files if f.ignored],
             "grant_crc_checks": [{"crc": k[0], "decoder_status": k[1], "count": v} for k, v in sorted(grant_checks.items())],

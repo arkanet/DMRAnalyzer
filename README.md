@@ -8,14 +8,37 @@ in italiano; il programma usa soltanto la libreria standard di Python.
 
 | Famiglia | Supporto |
 | --- | --- |
-| Hytera / Tier III standard | ALOHA, Neighbor, grant e piani; profilo Hytera sperimentale |
-| MOTOTRBO Capacity Max | ALOHA Motorola, Neighbor ETSI, aggiornamenti Open System/Advantage |
+| Hytera / Tier III standard | ALOHA e SLC verificati, Neighbor, grant e piani; profilo Hytera sperimentale |
+| MOTOTRBO Capacity Max | ALOHA/SLC, RAS correlato, Neighbor ETSI/logger, Open System/Advantage |
+| DMR convenzionale / Tier II candidato | Portanti locali per frequenza e CC, TG/ID, canali TS1/TS2 |
 | MOTOTRBO Capacity Plus | SLC, rest channel dinamici, Neighbor, bitmap voce iniziale LSN 1–8 |
 | MOTOTRBO Connect Plus | SLC Control Channel, Neighbor e Voice User con MSG grezzo |
 
 Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
+
+## Riconoscimento e interpolazione (0.8.0)
+
+Il Tier III usa anche gli SLC standard con CRC8 verificato per distinguere controllo
+e traffico. Con Motorola RAS, identità SLC, annunci ripetuti e messaggi correlati
+restano separati dal CRC16 standard: un RAS non viene dichiarato CRC16 valido.
+I grant vengono correlati a voce/dati con sorgente e destinazione coincidenti,
+entro dieci secondi e su una portante con identità di traffico ricevuta.
+
+Le ancore coerenti permettono un piano lineare esatto: le frequenze previste sono
+[P], i numeri LCN ottenuti da piano/correlazione restano candidati. Non vengono
+approssimati piani in conflitto né inventati controlli sulle portanti di traffico.
+
+Nel rapporto puoi **aggiungere canali**, correggere LCN, ruolo, RX/TX e CC, oppure
+usare **Calcola RX mancanti**. Le frequenze già compilate rimangono editabili
+singolarmente. Righe manuali e piano applicato sopravvivono al salvataggio HTML
+e sono inclusi nei profili e nella diagnostica dell’export.
+
+Le portanti senza un’identità trunk riconosciuta sono presentate come **DMR
+convenzionale / Tier II candidato**, separate per frequenza e CC. L’assenza di
+segnalazione trunk in una cattura non dimostra l’architettura dell’impianto; il
+programma non inventa un NET per un ripetitore convenzionale.
 
 ## Export RadioFoundry
 

@@ -160,3 +160,15 @@ esplicitamente CRC-ERROR viene scartato anche se la riga inizia con PASSED.
 Riferimenti primari per verificare opcode e visualizzazione:
 [Opcode SDRTrunk](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/message/data/csbk/Opcode.java)
 e [DMRTalkgroup SDRTrunk](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/identifier/DMRTalkgroup.java).
+
+## Indirizzi RAS e voce Motorola (0.8.0)
+
+Gli indirizzi grezzi dei grant RAS sono censiti quando la destinazione si ripete e
+la sorgente è correlata a un’identità SLC CRC8 verificata con ALOHA RAS coerenti.
+La loro evidenza è `ras_correlated`, non `crc16_raw`. I contatti individuali visti
+una sola volta in quei grant restano deboli. I FLC Motorola CAP+ ENCRYPTED VOICE
+CHANNEL USER alimentano i TG anche quando non contengono la parola GROUP: quel
+formato voce, da solo, non attribuisce una portante a Capacity Plus.
+
+Un TG su portanti Tier II diverse rimane in namespace distinti. Non si trasferisce
+la rubrica di una portante ad altre solo perché la frequenza o il numero TG è simile.

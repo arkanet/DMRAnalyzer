@@ -294,3 +294,29 @@ test('conventional global channel limits are checked without applying Tier III s
   const n=cap();n.traffic_channels=Array.from({length:512},(_,i)=>({site:1,channel:i+1,freq_mhz:(421+i*.0125).toFixed(5),tag:'P'}));
   const r=run(n,{allowProvisional:true});assert.equal(r.ready,false);assert.ok(r.errors.some(e=>e.includes('canali: 1026 > 1024')));
 });
+
+test('Tier II carriers export fixed-slot channels with separate network contacts',()=>{
+ const tier2=hz=>({key:'TIER_II:FREQ-'+hz+'-CC-7',model:'TIER_II',protocol:'TIER_II',network_id:null,verified_topology:false,brand:'Synthetic',
+   sites:[{site:0,received:true,tag:'R',channel:null,freq_hz:hz,cc:7}],traffic_channels:[],talkgroups:[{id:88,sites:[0]}],contacts:[]});
+ const a=tier2(446006250),b=tier2(446018750),r=CP.assemble({networks:[a,b]},[{key:a.key},{key:b.key}],{});
+ assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.document.radioFoundry.systems.length,0);
+ assert.equal(r.document.contacts.length,2);assert.notEqual(r.document.contacts[0].dmr.id,r.document.contacts[1].dmr.id);
+ assert.equal(r.document.channels.length,4);assert.deepEqual(r.document.channels.map(c=>c.dmr.timeSlot),['TS1','TS2','TS1','TS2']);
+ assert.ok(r.document.channels.every(c=>c.dmr.rxOnly&&parseFloat(c.dmr.txFrequency)>0));
+});
+test('new manual channels participate in validation and preserve their origin',()=>{
+ const n=network(),choice={key:n.key,manualRows:[{id:'manual:1',site:1,channel:null,rxHz:null}],interpolation:{origin:'manual_interpolation'},
+   channelEdits:[{id:'manual:1',enabled:true,channel:55,rxHz:425000000,txHz:415000000,colorCode:0,control:false}]};
+ const r=CP.assemble({networks:[n]},[choice],{allowProvisional:true});assert.equal(r.ready,true,r.errors.join('\n'));
+ assert.equal(r.audit[0].entries.find(e=>e.channel===55).tx,415000000);assert.equal(r.audit[0].interpolation.origin,'manual_interpolation');
+ assert.equal(r.audit[0].corrections[0].original.tag,'M');assert.equal(r.audit[0].corrections[0].original.rxHz,null);
+ assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,false);
+ choice.manualRows.push({...choice.manualRows[0]});assert.equal(CP.assemble({networks:[n]},[choice],{allowProvisional:true}).ready,false);
+});
+test('received frequency with candidate LCN requires review before trunk export',()=>{
+ const n=network();n.traffic_channels=[{site:1,channel:55,freq_mhz:'425.00000',tag:'R',channel_status:'candidate'}];
+ const id=CP.channelRows(n).find(r=>!r.control).id;
+ const choice={key:n.key,channelEdits:[{id,enabled:true}]};
+ assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,false);
+ assert.equal(CP.assemble({networks:[n]},[choice],{allowProvisional:true}).ready,true);
+});

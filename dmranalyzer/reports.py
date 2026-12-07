@@ -27,7 +27,7 @@ def exports(data):
              "SHA256: " + data["input_sha256"], "",
              "[R] = frequenza di cattura e identita da messaggi ripetuti con CRC valido (ALOHA / SLC / Neighbor Cap+).",
              "[P] = frequenza prevista dal piano o inserita nella mappa manuale. [U] = frequenza non determinata.",
-             "LCN* = ricostruzione sperimentale; [R] NON certifica il valore LPCN.",
+             "LCN* = ricostruzione candidata da piano/correlazione; [R] NON certifica il valore LPCN.",
              "Archi = annunci diretti Neighbor, non collegamenti fisici o visibilita RF.",
              "I nomi dei file e i call_events non sono una conferma indipendente degli LCN.", ""]
     for net in data["networks"]:
@@ -51,6 +51,12 @@ def exports(data):
                       "            Color Code: " + (str(n["cc"]) if n["cc"] is not None else "non verificato"),
                       f"            {heading}: {net['network']}", f"            Site: {n['site']}", "            Network Model: " + net["model"],
                       "            Neighbor Sites"]
+            if n.get("channel_origin"):
+                lines.append("            Origine LCN: " + n["channel_origin"])
+            if n.get("slc_crc_valid"):
+                lines.append("            SLC CRC8 validi: " + str(n["slc_crc_valid"]))
+            if n.get("ras_evidence"):
+                lines.append("            Annunci RAS correlati: CRC16 standard non verificato")
             if net["model"] == "CAPACITY_PLUS":
                 lines.append("            NET radio: non determinato (gruppo non trasmesso in aria)")
             if len(n["received_frequencies"]) > 1:
@@ -62,7 +68,7 @@ def exports(data):
                 target = index[e["destination"]]
                 target_label = "LCN*" if target["channel_status"] == "candidate" else "LCN"
                 rest = " | Rest LSN: " + "/".join(map(str, e["lsns"])) if e.get("lsns") else ""
-                lines.append(f"                Neighbor: {heading}:{net['network']} Site:{e['destination']} {net['model']} {target_label}:{e['channel'] if e['channel'] is not None else '?'} Freq. {e['freq_mhz']} MHz [{e['tag']}] | CRC validi: {e['count']}{rest}")
+                lines.append(f"                Neighbor: {heading}:{net['network']} Site:{e['destination']} {net['model']} {target_label}:{e['channel'] if e['channel'] is not None else '?'} Freq. {e['freq_mhz']} MHz [{e['tag']}] | Osservazioni: {e['count']} | Integrità: {e.get('integrity', 'CRC16')}{rest}")
             incoming = ", ".join(map(str, n["announced_by"])) or "nessuno osservato"
             lines.append("            Annunciato da: " + incoming)
             traffic = [t for t in net.get("channels", net["traffic"]) if t["site"] == n["site"]]
@@ -77,14 +83,15 @@ def exports(data):
                           n["cc"] if n["cc"] is not None else "", ",".join(map(str, n["announced_by"])), ",".join(map(str, n["outgoing"]))))
         for e in net["edges"]:
             evidence = e["evidence"][0]
-            neighbors.append((net["key"], e["source"], e["destination"], e["channel"] if e["channel"] is not None else "", e["freq_mhz"], e["tag"], e["count"],
-                              "/".join(map(str, e["native_channels"])), "/".join(e["p2"]), evidence["file"], evidence["line"], evidence["raw"],
-                              "/".join(map(str, e.get("lsns", [])))))
+            neighbors.append((net["key"], e["source"], e["destination"], e["channel"] if e["channel"] is not None else "", e["freq_mhz"], e["tag"], e.get("crc16_count", e["count"]),
+                              "/".join(map(str, e["native_channels"])), "/".join(e["p2"]), evidence.get("file", ""), evidence.get("line", ""), evidence.get("raw", ""),
+                              "/".join(map(str, e.get("lsns", []))), e["count"], e.get("integrity", "CRC16")))
         for t in net.get("channels", net["traffic"]):
-            evidence = t["evidence"]
+            evidence = t.get("evidence") or {}
+            evidence = evidence.get("grant", evidence)
             channels.append((net["key"], t["site"], t["channel"], t.get("lsn", ""),
                              t.get("timeslot", "/".join(map(str, t.get("timeslots", [])))), t.get("role", "traffic"),
-                             t["freq_mhz"], t["tag"], t["count"], t["status"], evidence["file"], evidence["line"], evidence["raw"]))
+                             t["freq_mhz"], t["tag"], t["count"], t["status"], evidence.get("file", ""), evidence.get("line", ""), evidence.get("raw", "")))
         census = net.get("census", {})
         lines += ["", "    IDENTIFICATIVI - ALL (un identificativo per rete)"]
         for warning in census.get("warnings", []):
@@ -123,7 +130,7 @@ def exports(data):
     return {
         "Rete.txt": "\n".join(lines) + "\n",
         "Siti.csv": csv_text(("Rete", "Site", "LCN", "Stato_LCN", "RX_MHz", "Tag", "CC", "Annunciato_da", "Neighbor_in_uscita"), sites),
-        "Neighbor.csv": csv_text(("Rete", "Sorgente", "Neighbor", "LCN", "RX_MHz", "Tag", "CRC_validi", "LCN_nativi", "P2", "File_evidenza", "Riga", "MSG", "Rest_LSN"), neighbors),
+        "Neighbor.csv": csv_text(("Rete", "Sorgente", "Neighbor", "LCN", "RX_MHz", "Tag", "CRC_validi", "LCN_nativi", "P2", "File_evidenza", "Riga", "MSG", "Rest_LSN", "Osservazioni", "Integrita"), neighbors),
         "Canali.csv": csv_text(("Rete", "Site", "LCN", "LSN", "TS", "Ruolo", "RX_MHz", "Tag", "Messaggi", "Origine", "File_evidenza", "Riga", "MSG"), channels),
         "Radio_ID.csv": csv_text(fields, identifier_rows["radio"]),
         "Talkgroup.csv": csv_text(fields, identifier_rows["talkgroup"]),
