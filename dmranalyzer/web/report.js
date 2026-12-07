@@ -324,13 +324,19 @@ function configureCodeplug(){
       };
       planBox.append(node('span','Piano RX:'),first,base,step,apply);box.append(planBox);
       box.append(node('p','Il calcolo riempie solo RX mancanti e aggiorna TX=RX se non compilata. Non sovrascrive le frequenze esposte: puoi correggerle singolarmente. Le interpolazioni richiedono revisione.',{className:'form-note'}));
+      const layoutLabel=node('label','Adattamento ai limiti: '),layout=node('select',undefined,{id:'cp-strategy-'+i});
+      [['explicit','Solo tabella esplicita'],['auto','Automatico: piano, poi profili manuali'],['plan','Sistema unico con piano verificato'],['split','Profili espliciti con passaggio manuale']].forEach(([value,text])=>layout.append(node('option',text,{value})));
+      layout.value='auto';layoutLabel.append(layout);box.append(layoutLabel);
+      const policyLabel=node('label','Siti ammessi: '),policy=node('select',undefined,{id:'cp-sites-policy-'+i});
+      [['selected','Solo siti selezionati'],['any','Qualsiasi sito della stessa MODEL/NET']].forEach(([value,text])=>policy.append(node('option',text,{value})));
+      policyLabel.append(policy);box.append(policyLabel,node('p','Il piano richiede dati provvisori accettati e mantiene controlli ed eccezioni espliciti. Whitelist aperta significa qualsiasi sito della stessa rete. I profili condividono la zona e le TGL, ma il passaggio è manuale: nessun roaming automatico tra profili.',{className:'form-note'}));
       const controls=node('div',undefined,{className:'controls'});
       const par=node('select',undefined,{id:'cp-par-'+i});[['auto','PAR acquisito'],['0','00 · Nessuna categoria'],['1','01 · Categoria A'],['2','10 · Categoria B'],['3','11 · A e B']].forEach(([value,text])=>par.append(node('option',text,{value})));
       const pl=node('label','PAR rete: ');pl.append(par);controls.append(pl);
       const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
       const cl=node('label','Categoria radio: ');cl.append(category);controls.append(cl);box.append(controls);
     }
-    box.append(node('p','LCN, RX, TX e CC modificabili anche quando non determinati. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'Controllo equivale alla spunta RadioFoundry; traffico alla casella vuota. Massimo 4 controlli e 8 LCN, con almeno un controllo. PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'LCN facoltativo per i canali convenzionali. TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
+    box.append(node('p','LCN, RX, TX e CC modificabili anche quando non determinati. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'Controllo equivale alla spunta RadioFoundry; traffico alla casella vuota. Ogni profilo ammette 4 controlli e 8 voci esplicite; il piano può coprire altri LCN. PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'LCN facoltativo per i canali convenzionali. TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
     select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});return box;
   }));
   limitRecords($('codeplug-networks'),CP.networks.length);updateRecordLimits();
@@ -348,7 +354,7 @@ function codeplugSelection(){
       return {id:c.dataset.rowId,enabled:c.checked,...(slot?{slots:slot.value==='both'?[1,2]:[Number(slot.value)]}:{}),...(role?{control:role.value==='control'}:{}),txHz:tx.value===''?null:Math.round(Number(tx.value)*1e6),channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
         ...(cc.value!==''&&(cc.dataset.original===''||Number(cc.value)!==Number(cc.dataset.original))?{colorCode:Number(cc.value)}:{})};
     });
-    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,manualRows:manualChannels[CP.networks[i].key],interpolation:manualPlans[CP.networks[i].key]||null,sites,...($('cp-category-'+i)?{category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
+    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,manualRows:manualChannels[CP.networks[i].key],interpolation:manualPlans[CP.networks[i].key]||null,sites,...($('cp-category-'+i)?{systemStrategy:$('cp-strategy-'+i).value,sitePolicy:$('cp-sites-policy-'+i).value,category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
       siteColorCodes:edited('.cp-master-cc').filter(c=>channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
       channelColorCodes:edited('.cp-lcn-cc').filter(c=>c.dataset.channel!==''&&c.dataset.rxHz!==''&&channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
@@ -369,6 +375,11 @@ function checkCodeplug(){
   const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
   const conventional=result.audit.filter(a=>a.mode==='conventional');
   $('cp-status').replaceChildren(node('h3',result.ready?'Codeplug RX pronto per l’importazione'+(result.audit.some(a=>a.mode==='conventional')?' · include DMR convenzionale':''):result.unsupported.length?'Selezione non compatibile con RadioFoundry':'Codeplug da completare'),...conventional.map(a=>node('p',a.network+': '+a.carriers.length+' portanti → '+a.channels.length+' canali DMR · '+a.zones+' zone · '+a.talkgroups+' TG · '+a.group_lists+' liste RX.')),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
+  result.audit.filter(a=>a.mode==='tier3').forEach(a=>{
+    const profiles=a.profiles||[];
+    $('cp-status').append(node('p',a.name+': '+profiles.length+' sistemi · '+a.entries.length+' LCN selezionati · '+profiles.reduce((n,p)=>n+p.entries.length,0)+' voci esplicite · '+profiles.reduce((n,p)=>n+p.covered.length,0)+' LCN da piano.'));
+    profiles.forEach(p=>$('cp-status').append(node('p',p.name+': '+p.entries.length+' voci, '+p.entries.filter(e=>e.control).length+' controlli; '+(a.site_policy==='any'?'whitelist aperta':'siti '+p.sites.join(', '))+'.',{className:'form-note'})));
+  });
   let statusRecords=result.errors.length+result.warnings.length+conventional.length;
   result.audit.filter(a=>a.identifiers).forEach(a=>{
     const ids=a.identifiers;
@@ -436,7 +447,7 @@ function previewCodeplugMerge(){
   try{
     if(!codeplugBase||baseLoading)throw Error('Carica il codeplug base.');
     const additions=checkCodeplug();if(!additions.ready)throw Error('Completa la selezione delle reti: consulta gli errori nel riquadro codeplug.');
-    const result=DMRMerge.merge(codeplugBase,additions.yaml),audit=result.audit;
+    const result=DMRMerge.merge(codeplugBase,additions.yaml,additions.merge_options),audit=result.audit;
     const labels={channels:'Canali',contacts:'Contatti',rxLists:'Liste RX',zones:'Zone',systems:'Sistemi',dtmfContacts:'Contatti DTMF',aprs:'APRS'};
     const container=node('div',undefined,{className:'scroll'});container.append(table(['Tabella','Base','Aggiunti','Totale'],Object.entries(labels).map(([key,label])=>[label,audit.before[key],audit.added[key],audit.after[key]])));
     area.append(node('h3','Codeplug unito pronto · '+result.format.toUpperCase()),container);
