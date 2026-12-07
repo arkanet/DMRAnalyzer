@@ -244,7 +244,7 @@ def main():
                 with zipfile.ZipFile(out/'MOTOTRBO_CC.zip') as archive:
                     config=json.loads(archive.read('Network_Profile.json'))['selection'][0]
                     assert config['channelColorCodes']==[{'site':1,'channel':120,'rxHz':450350000,'colorCode':0}]
-                    assert next(e for e in config['channelEdits'] if e['id'].startswith('traffic:1:120:'))=={'id':'traffic:1:120:450350000','enabled':True,'channel':121,'rxHz':450362500,'colorCode':0}
+                    assert next(e for e in config['channelEdits'] if e['id'].startswith('traffic:1:120:'))=={'id':'traffic:1:120:450350000','enabled':True,'channel':121,'rxHz':450362500,'txHz':450362500,'control':False,'colorCode':0}
                 with page.expect_download() as downloaded:page.locator('#save-html').click()
                 downloaded.value.save_as(out/'Manual_LCN.html')
                 mototrbo_report=page.url

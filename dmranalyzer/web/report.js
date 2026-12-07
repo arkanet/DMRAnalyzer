@@ -328,12 +328,15 @@ function checkCodeplug(){
   const result=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
   const conventional=result.audit.filter(a=>a.mode==='conventional');
   $('cp-status').replaceChildren(node('h3',result.ready?'Codeplug RX pronto per l’importazione'+(result.audit.some(a=>a.mode==='conventional')?' · include DMR convenzionale':''):result.unsupported.length?'Selezione non compatibile con RadioFoundry':'Codeplug da completare'),...conventional.map(a=>node('p',a.network+': '+a.carriers.length+' portanti → '+a.channels.length+' canali DMR · '+a.zones+' zone · '+a.talkgroups+' TG · '+a.group_lists+' liste RX.')),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
-  limitRecords($('cp-status'),result.errors.length+result.warnings.length+conventional.length);
+  let statusRecords=result.errors.length+result.warnings.length+conventional.length;
   result.audit.filter(a=>a.identifiers).forEach(a=>{
     const ids=a.identifiers;
     $('cp-status').append(node('p',a.name+': '+ids.tg.length+' TG/All Call · '+ids.radios.length+' contatti individuali · '+ids.excluded.length+' identificativi esclusi. Le TGL contengono solo destinazioni di gruppo.'));
-    ids.excluded.forEach(r=>$('cp-status').append(node('p',r.id+': '+r.reason,{className:'form-note'})));
+    ids.excluded.slice(0,50).forEach(r=>$('cp-status').append(node('p',r.id+': '+r.reason,{className:'form-note'})));
+    if(ids.excluded.length>50)$('cp-status').append(node('p','Altre '+(ids.excluded.length-50)+' esclusioni nel rapporto Verifica.json del pacchetto.',{className:'form-note'}));
+    statusRecords+=1+Math.min(ids.excluded.length,50)+(ids.excluded.length>50?1:0);
   });
+  limitRecords($('cp-status'),statusRecords);
   return result;
 }
 function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),export_target:{name:'RadioFoundry · Tier III e DMR convenzionale',networks:selection.map(s=>({key:s.key,...DMRCodeplug.targetSupport(CP.networks.find(p=>p.key===s.key))}))},networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
@@ -411,7 +414,9 @@ $('cp-merge-bundle').onclick=async()=>{
   const entries={[result.filename]:result.bytes||result.text,'Fusione.json':JSON.stringify(result.audit,null,2),
     'Reti_aggiunte.json':JSON.stringify(selectedProfiles(),null,2),
     'LEGGIMI.txt':'Apri '+result.filename+' in RadioFoundry con Open File. Contiene la base e le aggiunte selezionate.\nConserva una copia del codeplug originale. Le nuove reti sono RX-only; le impostazioni dei canali preesistenti restano quelle della base.\nLa base BIN conserva l’immagine nativa; la base YAML mantiene i dati del file, nei limiti del formato e dell’importatore RadioFoundry.\nFusione.json riepiloga conteggi, rinomine e avvisi senza esportare credenziali.\n'};
-  entries['Aggiunta_manuale_RadioFoundry.md']=DMRCodeplug.instructions(DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()));
+  const additions=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());
+  entries['Aggiunta_manuale_RadioFoundry.md']=DMRCodeplug.instructions(additions);
+  entries['Verifica.json']=JSON.stringify({...additions,document:undefined,yaml:undefined},null,2);
   try{
     if(result.format==='bin')entries['LEGGIMI.txt']+='Apri direttamente questo ZIP nel Codeplug Editor RadioFoundry. Contiene un’immagine di codeplug modificata, non un backup fisico completo: non usare Restore del flasher.\n';
     download('DMRAnalyzer_Fusione.zip',result.format==='bin'?[await DMRMerge.bundle(result,entries)]:zip(entries),'application/zip');
