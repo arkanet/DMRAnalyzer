@@ -1,26 +1,21 @@
-# DMRAnalyzer 0.7.0
+# DMRAnalyzer 0.8.0
 
-Integrazione di una rete dai log in un codeplug RadioFoundry fornito.
+Riconoscimento Tier III Hytera/Motorola e portanti DMR convenzionali / Tier II
+candidate, correlazione dei canali ed editing prima della fusione RadioFoundry.
 
-- Nome rete modificabile, precompilato con l’identità rilevata; nessun nome gestore
-  dedotto arbitrariamente dai nomi dei log. Identità e riferimenti restano separati dal nome.
-- Ruolo LCN controllo/traffico modificabile, corrispondente alla casella dell’editor.
-  Le modifiche non cambiano la qualità delle evidenze originali.
-- RX e TX sempre positive nei canali e nelle righe di sistema. TX=RX è il segnaposto
-  RX-only per uplink ignoti; la TX può essere indicata esplicitamente.
-- ZIP di fusione BIN apribile direttamente nel Codeplug Editor RadioFoundry,
-  con manifest nativo e SHA-256. Le basi YAML producono YAML da estrarre e aprire.
-- Rilettura BIN con controllo dei record della base per numero/slot, impostazioni,
-  VFO e IDDB; blocco se i sistemi Tier III superano gli otto slot eseguibili.
-- LCN dei grant dati senza MSG recuperati come candidati, con provenienza logger
-  e senza attribuire loro una verifica CRC inesistente.
-- TO compressi `(c)` non esportati come ID grezzi. Gli indirizzi grezzi con CRC valido
-  restano utilizzabili. FLC marcati CRC-ERROR esclusi anche sotto tag PASSED.
-- TG da evidenze decoder non confermate esclusi per default e includibili esplicitamente.
-  Report dei contatti esportati/esclusi; ID privati mai nelle TGL o nell’ID proprio.
-- AllCall nativa solo per 16777215. All Call locali/di zona/personalizzate conservano
-  numero e tipo GroupCall. Nessuna All Call globale abilitata senza riscontro.
-- Istruzioni manuali Markdown separate e incluse nei pacchetti, con nome, identità,
-  ruolo LCN, RX/TX, CC, contatti, TGL e zone.
-- Test sintetici per formato nativo, integrazione, dati preesistenti e identificativi;
-  nessun codeplug o log personale incluso nel repository.
+- Identità Tier III anche da SLC standard con CRC8 verificato, con distinzione
+  controllo/traffico e soglie di ripetizione/dominanza contro identificazioni isolate.
+- Motorola RAS: annunci coerenti correlati a identità SLC; CRC16 standard non
+  dichiarato valido. TG grezzi RAS e FLC Motorola CAP+ cifrati censiti separatamente.
+- Correlazione grant–voce/dati su identità di traffico, sorgente/destinazione e tempo.
+- Piano lineare esatto dalle ancore: interpolazione e inversione LCN con origine
+  esplicita, conflitti segnalati e dati previsti separati dalle frequenze ricevute.
+- Portanti convenzionali candidate per frequenza/CC, senza NET inventati né
+  raggruppamenti basati sulla sola coincidenza del TG.
+- Editor con nuove righe manuali e piano RX; completamento delle sole RX mancanti,
+  TX sempre valorizzata, persistenza offline e metadati delle modifiche nell’export.
+- Export Tier III oppure canali DMR convenzionali TS1/TS2 con TG, liste e zone;
+  fusione nella base BIN/YAML mantenendo i record esistenti e controllando i limiti.
+- TXT/CSV distinguono Neighbor verificati CRC16 e annunci logger correlati.
+- Test sintetici per RAS, SLC corrotti, correlazione, Tier II, editing, offline e merge;
+  nessun log o codeplug personale incluso nel repository.

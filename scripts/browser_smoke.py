@@ -29,6 +29,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         reference=os.environ.get('RADIOFOUNDRY_ROOT',str(ROOT/'.compat/radiofoundry'))
         subprocess.run(['node',str(ROOT/'scripts/merge_fixture.mjs'),reference,str(out)],check=True)
+        subprocess.run([sys.executable,'-c','import sys,pathlib;sys.path.insert(0,"tests");from test_recognition import ras_capture;ras_capture(pathlib.Path(sys.argv[1]))',str(out)],cwd=ROOT,check=True)
         server = subprocess.Popen([sys.executable, "-u", "-m", "dmranalyzer", "--no-browser", "--port", "0"], cwd=ROOT,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
@@ -106,6 +107,23 @@ def main():
                 assert edited['name']=='Nome prova'
                 assert any(not e['control'] and e['txHz']=='410.10000 MHz' for e in edited['entries'])
                 assert all(float(e['txHz'].split()[0])>0 for e in edited['entries'])
+                # Add a new editable row and interpolate its missing RX/TX locally.
+                page.locator('#cp-add-site-0').select_option('1')
+                page.locator('#cp-add-row-0').click()
+                manual=page.locator('[data-row-id="manual:1"].cp-row-select').locator('xpath=ancestor::tr')
+                manual.locator('.cp-channel').fill('151')
+                page.locator('#cp-plan-first-0').fill('1')
+                page.locator('#cp-plan-base-0').fill('420.00000')
+                page.locator('#cp-plan-step-0').select_option('12.5')
+                observed_rx=page.locator('#cp-rx-0-1-0').input_value()
+                page.locator('#cp-plan-apply-0').click()
+                assert float(manual.locator('.cp-rx').input_value())==421.875
+                assert float(manual.locator('.cp-tx').input_value())==421.875
+                assert page.locator('#cp-rx-0-1-0').input_value()==observed_rx
+                manual.locator('.cp-row-select').check()
+                assert page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).ready')
+                assert page.evaluate('codeplugSelection()[0].interpolation.origin')=='manual_interpolation'
+                manual.locator('.cp-row-select').uncheck()
                 with page.expect_download() as downloaded:page.locator('#cp-yaml').click()
                 downloaded.value.save_as(out/'RadioFoundry_RX.yaml')
                 assert 'transmit: false' in (out/'RadioFoundry_RX.yaml').read_text()
@@ -154,6 +172,8 @@ def main():
                 assert 'BASE_PRIVATE_MARKER_XYZ' not in (out/'Merge_offline.html').read_text()
                 page.goto((out/'Merge_offline.html').resolve().as_uri())
                 assert page.locator('#cp-name-0').input_value()=='Nome prova'
+                restored_manual=page.locator('[data-row-id="manual:1"].cp-row-select').locator('xpath=ancestor::tr')
+                assert float(restored_manual.locator('.cp-rx').input_value())==421.875
                 assert page.locator('#cp-role-0-1-0').input_value()=='traffic'
                 assert page.locator('#cp-tx-0-1-0').input_value()=='410.10000'
                 assert page.locator('#cp-merge-download').is_disabled()
@@ -378,6 +398,43 @@ def main():
                 downloaded.value.save_as(out/'Identificativi_vista.csv')
                 assert len((out/'Identificativi_vista.csv').read_text(encoding='utf-8-sig').splitlines())==2
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'inventory mobile overflow'
+                # RAS identity comes from CRC8 SLC; review candidate map and merge a subset.
+                page.goto(address)
+                page.locator('#capture-file').set_input_files(str(out/'synthetic.zip'))
+                page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
+                assert page.evaluate('CP.networks[0].key')=='SMALL:9'
+                assert page.locator('#sites tbody tr').count()==5
+                assert 'RAS' in page.locator('#warnings').inner_text()
+                for c in page.locator('.cp-row-select').all():c.uncheck()
+                page.locator('#cp-select-0-2').check()
+                page.locator('#cp-select-0-11').check()
+                page.locator('#cp-provisional').check()
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                selected=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.radioFoundry.systems[0]')
+                assert selected['settings']['category']=='a'
+                assert len(selected['entries'])==6
+                assert all(float(e['txHz'].split()[0])>0 for e in selected['entries'])
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                # Tier II is a per-carrier scope; equal TG numbers never join carriers.
+                page.goto(address)
+                tier2=io.BytesIO()
+                with zipfile.ZipFile(tier2,'w') as archive:
+                    for hz,cc in ((446006250,1),(446018750,7)):
+                        archive.writestr(f'capture_{hz}_Hz.log','\n'.join([f'20260101 120000,PASSED,CC:{cc} VOICE HEADER FLC GROUP VOICE CHANNEL USER FM:1234 TO:88']*4))
+                page.locator('#capture-file').set_input_files({'name':'tier2.zip','mimeType':'application/zip','buffer':tier2.getvalue()})
+                page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
+                assert 'Portante' in page.locator('#title').inner_text()
+                assert page.evaluate("CP.networks.every(n=>n.protocol==='TIER_II'&&n.network_id===null)")
+                for c in page.locator('.cp-net').all():c.check()
+                assert page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.channels.length')==4
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
                 assert not errors, errors
                 browser.close()
             print("Browser check passed: upload, topology and identifier filters, ALL/site, custom All Call, Unicode, pagination, downloads, ZIP CRC, offline HTML and mobile layout.")

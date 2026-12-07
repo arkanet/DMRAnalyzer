@@ -24,13 +24,13 @@ function updateRecordLimits(){
 }
 function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
 function sourceNodes() { return current.nodes.filter(n => n.received); }
-function identityLabel(net) { return net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
+function identityLabel(net) { return net.protocol==='TIER_II'?'Portante '+net.nodes[0].freq_mhz+' MHz CC '+net.nodes[0].cc:net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
 function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); if($('identifier-site').querySelector('option[value="'+value+'"]')){$('identifier-site').value=String(value);identifierPage=0;renderIdentifiers();} limitRecords($('detail'),value==='all'?sourceNodes().length:1);updateRecordLimits(); }
 function selectNetwork() {
   current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
   $('title').textContent = current.brand + ' · ' + identityLabel(current);
   const cs=current.census?.summary||{};
-  const metrics = current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'Neighbor con CRC valido']];
+  const metrics = current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'annunci Neighbor (vedi integrità)']];
   $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
   $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
   limitRecords($('warnings'),current.warnings.length);
@@ -77,6 +77,10 @@ function channelOrigin(t) {
   if(status.startsWith('capacity_max_open'))return 'Capacity Max Open';
   if(status.startsWith('capacity_max_advantage'))return 'Capacity Max Advantage';
   if(status.startsWith('standard_grant'))return 'Grant ETSI';
+  if(status==='received_frequency_plan_lcn')return 'RX ricevuta / LCN da piano';
+  if(status==='traffic_grant_payload_correlation')return 'Correlazione grant / traffico';
+  if(status.startsWith('ras_correlated'))return 'RAS correlato (CRC standard non verificato)';
+  if(status.startsWith('logger_grant'))return 'Annuncio logger ripetuto';
   return current.protocol==='CONNECT_PLUS'?'Connect Plus Voice User':'Capacity Plus';
 }
 function renderTraffic() {
@@ -86,6 +90,7 @@ function renderTraffic() {
   updateRecordLimits();
 }
 function drawGraph(value) {
+  if(current.protocol==='TIER_II'){$('graph').replaceChildren(node('p','Portante locale '+current.nodes[0].freq_mhz+' MHz, CC '+current.nodes[0].cc+'. Nessuna topologia trunk attribuita.'));return;}
   if(!current.nodes.length){$('graph').replaceChildren(node('p','Nessuna topologia verificata. I dati disponibili sono nel censimento degli identificativi.'));return;}
   const svgNS='http://www.w3.org/2000/svg';
   function s(tag,props={}){const n=document.createElementNS(svgNS,tag);Object.entries(props).forEach(([k,v])=>n.setAttribute(k,v));return n;}
@@ -207,6 +212,10 @@ if(location.protocol==='file:')$('new-analysis').hidden=true;
 selectNetwork();
 
 const CP=JSON.parse(FILES['Network_Profile.json']);
+let savedInitial={};try{savedInitial=JSON.parse($('codeplug-state')?.textContent||'{}');}catch{}
+const manualChannels={},manualPlans=savedInitial.__plans&&typeof savedInitial.__plans==='object'?savedInitial.__plans:{};
+for(const p of CP.networks){const rows=savedInitial.__manualRows?.[p.key];manualChannels[p.key]=Array.isArray(rows)?rows.slice(0,128).filter(r=>r&&/^manual:[0-9]+$/.test(r.id)&&p.sites.some(s=>s.site===r.site)):[];}
+
 let codeplugBase=null,baseLoading=false,baseGeneration=0;
 function configureCodeplug(){
   $('codeplug-networks').replaceChildren(...CP.networks.map((p,i)=>{
@@ -219,7 +228,7 @@ function configureCodeplug(){
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
-    const channelRows=DMRCodeplug.channelRows(p);
+    const channelRows=DMRCodeplug.channelRows(p,manualChannels[p.key]);
     p.sites.forEach(s=>{
       const inherit=[],trafficChecks=[];
       let master,masterSource;
@@ -231,11 +240,11 @@ function configureCodeplug(){
         });
       };
       channelRows.filter(r=>r.site===s.site).forEach((r,j)=>{
-        const suffix=i+'-'+s.site+'-'+(r.channel??'unknown')+'-'+(r.rxHz??'unknown');
-        const check=node('input',undefined,{id:r.control?'cp-select-'+i+'-'+s.site:'cp-row-'+suffix,type:'checkbox',className:r.control?'cp-site cp-row-select':'cp-row-select',checked:s.received});
+        const suffix=i+'-'+s.site+'-'+(r.channel??'unknown')+'-'+(r.rxHz??'unknown')+(r.id.startsWith('manual:')?'-'+r.id.replace(':','-'):'');
+        const check=node('input',undefined,{id:r.control?'cp-select-'+i+'-'+s.site:'cp-row-'+suffix,type:'checkbox',className:r.control?'cp-site cp-row-select':'cp-row-select',checked:r.id.startsWith('manual:')?false:r.control?(s.control_received??s.received):s.control_received!==undefined?r.tag==='R':s.received});
         Object.assign(check.dataset,{site:s.site,rowId:r.id});
-        const siteLabel=node('label',undefined,{className:'check'});siteLabel.append(check,node('span','Site '+s.site));
-        const lcn=node('input',undefined,{id:'cp-channel-'+i+'-'+s.site+'-'+j,type:'number',min:1,max:4094,step:1,className:'cp-channel',value:r.channel??'',placeholder:'LCN ?'});
+        const siteLabel=node('label',undefined,{className:'check'});siteLabel.append(check,node('span',p.protocol==='TIER_II'?'Portante locale':'Site '+s.site));
+        const lcn=node('input',undefined,{id:'cp-channel-'+i+'-'+s.site+'-'+j,type:'number',min:1,max:4094,step:1,className:'cp-channel',value:r.channel??'',placeholder:support.tier3?'LCN ?':'Facoltativo'});
         lcn.setAttribute('aria-label','LCN '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
         const rx=node('input',undefined,{id:'cp-rx-'+i+'-'+s.site+'-'+j,type:'number',min:0,step:'0.00001',className:'cp-rx',value:r.rxHz?r.rxHz/1e6:'',placeholder:'RX non determinata'});
         rx.setAttribute('aria-label','RX MHz '+p.key+' Site '+s.site+' '+(r.control?'master':'traffico '+j));
@@ -251,7 +260,7 @@ function configureCodeplug(){
         const lcnField=node('div'),rxField=node('div');lcnField.append(lcn);rxField.append(rx);
         const evidence=node('small',undefined,{className:'cp-evidence'}),rxEvidence=node('small',undefined,{className:'cp-evidence'});
         const refreshEvidence=()=>{
-          evidence.textContent='Acquisito: '+(r.channel??'?')+(r.channel_status==='candidate'?'*':'')+(lcn.value!==''&&Number(lcn.value)!==r.channel?' · Manuale':'');
+          evidence.textContent='Acquisito: '+(r.channel??'?')+(r.channel_status==='candidate'?'*':'')+(r.evidence?.integrity?' · '+r.evidence.integrity:'')+(lcn.value!==''&&Number(lcn.value)!==r.channel?' · Manuale':'');
           rxEvidence.textContent='Acquisita: '+(r.rxHz?(r.rxHz/1e6).toFixed(5):'?')+' ['+(r.tag||'U')+']'+(rx.value!==''&&Number(rx.value)*1e6!==r.rxHz?' · Manuale':'');
         };
         lcn.addEventListener('input',refreshEvidence);rx.addEventListener('input',refreshEvidence);refreshEvidence();lcnField.append(evidence);rxField.append(rxEvidence);
@@ -282,14 +291,39 @@ function configureCodeplug(){
     if(rows.length)choices.append(table(['Sito / Usa','Tipo','LCN','RX MHz','TX MHz','Color Code','Origine CC',...(support.mode==='conventional'?['Slot RX']:[])],rows));
     else choices.append(node('p','Nessun canale di sito disponibile.',{className:'form-note'}));
     box.append(choices);
+    const addControls=node('div',undefined,{className:'controls'}),addSite=node('select',undefined,{id:'cp-add-site-'+i});
+    p.sites.forEach(s=>addSite.append(node('option',p.protocol==='TIER_II'?'Portante locale':'Site '+s.site,{value:String(s.site)})));
+    const addRow=node('button','Aggiungi canale',{id:'cp-add-row-'+i});
+    addRow.onclick=()=>{
+      if(manualChannels[p.key].length>=128){$('cp-status').textContent='Massimo 128 righe manuali per rete.';return;}
+      rememberCodeplug();const number=1+Math.max(0,...manualChannels[p.key].map(r=>Number(r.id.split(':')[1])));
+      manualChannels[p.key].push({id:'manual:'+number,site:Number(addSite.value),channel:null,rxHz:null});
+      rememberCodeplug();configureCodeplug();restoreCodeplug();updateCodeplugTarget();
+    };
+    addControls.append(addSite,addRow);box.append(addControls);
     if(support.tier3){
+      const planBox=node('div',undefined,{className:'controls'}),plan=p.frequency_plan;
+      const first=node('input',undefined,{id:'cp-plan-first-'+i,type:'number',min:1,max:4094,value:plan?.first_lcn??1});first.setAttribute('aria-label','Primo LCN piano '+p.key);
+      const base=node('input',undefined,{id:'cp-plan-base-'+i,type:'number',step:'0.00001',placeholder:'RX primo LCN MHz',value:plan?.base_hz?plan.base_hz/1e6:''});base.setAttribute('aria-label','RX base piano MHz '+p.key);
+      const step=node('select',undefined,{id:'cp-plan-step-'+i});[5,6.25,10,12.5,15,20,25,30].forEach(n=>step.append(node('option',n+' kHz',{value:String(n)})));step.value=String((plan?.step_hz??12500)/1000);
+      const apply=node('button','Calcola RX mancanti',{id:'cp-plan-apply-'+i});
+      apply.onclick=()=>{
+        const firstLCN=Number(first.value),baseHz=Math.round(Number(base.value)*1e6),stepHz=Number(step.value)*1000;
+        if(!Number.isInteger(firstLCN)||firstLCN<1||firstLCN>4094||!Number.isInteger(baseHz)||baseHz<=0||baseHz>=1e9||baseHz%10){$('cp-status').textContent='Completa il piano: primo LCN e RX base valida sulla griglia 10 Hz.';return;}
+        let count=0;
+        box.querySelectorAll('tbody tr').forEach(tr=>{const lcn=tr.querySelector('.cp-channel'),rx=tr.querySelector('.cp-rx');if(!lcn||!rx||rx.value!==''||lcn.value==='')return;const hz=baseHz+(Number(lcn.value)-firstLCN)*stepHz;if(hz>0&&hz<1e9&&hz%10===0){rx.value=(hz/1e6).toFixed(5);rx.dispatchEvent(new Event('input',{bubbles:true}));count++;}});
+        manualPlans[p.key]={first_lcn:firstLCN,base_hz:baseHz,step_hz:stepHz,origin:'manual_interpolation',filled_rows:count};
+        $('cp-status').textContent=count+' RX mancanti calcolate. Controlla e seleziona le righe; abilita i dati provvisori per esportarle.';
+      };
+      planBox.append(node('span','Piano RX:'),first,base,step,apply);box.append(planBox);
+      box.append(node('p','Il calcolo riempie solo RX mancanti e aggiorna TX=RX se non compilata. Non sovrascrive le frequenze esposte: puoi correggerle singolarmente. Le interpolazioni richiedono revisione.',{className:'form-note'}));
       const controls=node('div',undefined,{className:'controls'});
       const par=node('select',undefined,{id:'cp-par-'+i});[['auto','PAR acquisito'],['0','00 · Nessuna categoria'],['1','01 · Categoria A'],['2','10 · Categoria B'],['3','11 · A e B']].forEach(([value,text])=>par.append(node('option',text,{value})));
       const pl=node('label','PAR rete: ');pl.append(par);controls.append(pl);
       const category=node('select',undefined,{id:'cp-category-'+i});[['auto','Categoria da PAR'],['a','Categoria A'],['b','Categoria B']].forEach(([value,text])=>category.append(node('option',text,{value})));
       const cl=node('label','Categoria radio: ');cl.append(category);controls.append(cl);box.append(controls);
     }
-    box.append(node('p','LCN, RX, TX e CC modificabili anche quando non determinati. Controllo equivale alla spunta nel Codeplug Editor; traffico alla casella vuota. Massimo 4 controlli e 8 LCN per sistema; almeno un controllo. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
+    box.append(node('p','LCN, RX, TX e CC modificabili anche quando non determinati. Ogni riga è selezionabile; la casella della portante di riferimento seleziona/deseleziona anche il traffico del sito. CC da 0 a 15; senza CC proprio un LCN eredita il riferimento del sito. '+(support.tier3?'Controllo equivale alla spunta RadioFoundry; traffico alla casella vuota. Massimo 4 controlli e 8 LCN, con almeno un controllo. PAR è una maschera di rete: la radio usa A oppure B. ':support.mode==='conventional'?'LCN facoltativo per i canali convenzionali. TS1 + TS2 genera due canali sulla stessa portante. Un TG viene associato come contatto; più TG formano una lista RX della rete. ':'')+'Le modifiche manuali non alterano le evidenze acquisite.',{className:'form-note'}));
     select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});return box;
   }));
   limitRecords($('codeplug-networks'),CP.networks.length);updateRecordLimits();
@@ -307,7 +341,7 @@ function codeplugSelection(){
       return {id:c.dataset.rowId,enabled:c.checked,...(slot?{slots:slot.value==='both'?[1,2]:[Number(slot.value)]}:{}),...(role?{control:role.value==='control'}:{}),txHz:tx.value===''?null:Math.round(Number(tx.value)*1e6),channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
         ...(cc.value!==''&&(cc.dataset.original===''||Number(cc.value)!==Number(cc.dataset.original))?{colorCode:Number(cc.value)}:{})};
     });
-    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,sites,...($('cp-category-'+i)?{category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
+    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,manualRows:manualChannels[CP.networks[i].key],interpolation:manualPlans[CP.networks[i].key]||null,sites,...($('cp-category-'+i)?{category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
       siteColorCodes:edited('.cp-master-cc').filter(c=>channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
       channelColorCodes:edited('.cp-lcn-cc').filter(c=>c.dataset.channel!==''&&c.dataset.rxHz!==''&&channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
@@ -353,7 +387,7 @@ $('cp-bundle').onclick=()=>{
 };
 configureCodeplug();
 function rememberCodeplug(){
-  const state={};document.querySelectorAll('#codeplug-panel input[id],#codeplug-panel select[id]').forEach(c=>{if(c.type==='file')return;state[c.id]=c.type==='checkbox'?c.checked:c.value;});
+  const state={__manualRows:manualChannels,__plans:manualPlans};document.querySelectorAll('#codeplug-panel input[id],#codeplug-panel select[id]').forEach(c=>{if(c.type==='file')return;state[c.id]=c.type==='checkbox'?c.checked:c.value;});
   if($('codeplug-state'))$('codeplug-state').textContent=JSON.stringify(state).replaceAll('<','\\u003c');
 }
 function restoreCodeplug(){

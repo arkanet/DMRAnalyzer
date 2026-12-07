@@ -378,3 +378,36 @@ La flag **Segui tutti i TG** è globale al sistema: se attiva, prevale sulle lis
 TG dei singoli canali. Deselezionala per usare le liste come filtro. Il canale
 `ALL` è un monitor di sistema e non un nuovo contatto AllCall. La flag All Call
 si attiva automaticamente soltanto se 16777215 è tra i gruppi selezionati.
+
+## Canali ricostruiti, manuali e Tier II (0.8.0)
+
+Il riconoscimento del Tier III può usare SLC con CRC8 verificato. Le frequenze di
+controllo e quelle di traffico sono distinte: ricevere un sito su un canale voce
+non trasforma quel canale nel suo controllo. Il ruolo e i numeri ricostruiti sono
+modificabili nell’editor mantenendo i dati originali.
+
+Gli annunci Motorola RAS, privi di verifica CRC16 standard, sono correlati a
+identità SLC coerenti e ripetuti. I relativi LCN richiedono revisione. Anche un
+LCN calcolato dall’inversione del piano rimane candidato quando RX è ricevuta.
+Una frequenza interpolata ma non ricevuta rimane [P]. Il piano usa soltanto un
+fit lineare esatto di ancore coerenti; nessuna regressione approssimata.
+
+**Aggiungi canale** crea una riga manuale nel sito scelto. Compila LCN (necessario
+solo per Tier III), RX, TX, CC e ruolo, poi seleziona la riga. Sono ammesse fino a
+128 righe manuali di lavoro per rete; l’export continua a imporre tutti i limiti
+RadioFoundry, incluso il massimo di otto LCN per sistema Tier III.
+
+**Calcola RX mancanti** usa primo LCN, RX base e passo per riempire solo i campi
+vuoti; RX già compilate non sono sovrascritte. TX vuote/ancora uguali alla precedente
+RX seguono la RX come segnaposto. Revisiona le righe e abilita l’opzione dei dati
+provvisori prima di esportarle. Il piano manuale non modifica le evidenze dei log.
+Righe aggiunte e piano applicato sono conservati nel rapporto HTML offline e nel
+JSON di selezione, ma il codeplug base deve essere ricaricato dopo la riapertura.
+
+Le portanti **DMR convenzionale / Tier II candidate** non hanno un NET o un SITE
+trunk assegnato. Il sito locale 0 è solo un riferimento interno. Generano canali
+convenzionali RX-only per TS1/TS2 con contatti/TGL/zone del proprio gruppo, senza
+creare un sistema Tier III. Due portanti con lo stesso TG rimangono separate.
+Capacity Plus e Connect Plus mantengono il proprio export convenzionale senza
+promettere un inseguimento trunk proprietario. La classificazione non sostituisce
+un collaudo via radio e non configura autenticazione, chiavi o accesso trasmittente.
