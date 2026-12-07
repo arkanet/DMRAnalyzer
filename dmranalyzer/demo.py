@@ -89,7 +89,7 @@ def make_motorola_demo():
             archive.writestr(f"capmax_{hz}_Hz_demo.log", "\n".join(lines))
         lines = [line("SLC MOTOROLA CAP+ SITE:1 REST LSN:4 LCN:2", slc([(0, 4, 15), (4, 8, 16), (15, 5, 4), (20, 5, 1)]))] * 4
         lines += [line("CC:2 CSBK CAP+ NEIGHBORS", csbk(59, 16, [(19, 5, 4), (25, 4, 1), (29, 3, 1), (32, 4, 2), (36, 4, 8)]))] * 3
-        lines += [line("CC:2 CSBK CAP+ SITE STATUS", csbk(62, 16, [(19, 5, 4), (24, 8, 0x80)]))]
+        lines += [line("CC:2 CSBK CAP+ SITE STATUS", csbk(62, 16, [(16, 2, 3), (19, 5, 4), (24, 8, 0x80)]))]
         archive.writestr("capplus_460500000_Hz_demo.log", "\n".join(lines))
         archive.writestr("capplus_460500000_Hz_call_events.log",
                          "TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n"

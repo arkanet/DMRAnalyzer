@@ -16,7 +16,7 @@ import zipfile
 from . import __version__
 from .mototrbo import FileCollector, build_networks, capmax_updates
 from . import census
-from .recognition import FileEvidence, dominant as dominant_value, tier2_network
+from .recognition import FileEvidence, dominant as dominant_value, tier2_network, correlate_identifiers
 from .errors import AnalysisError
 
 MAX_UPLOAD = 128 * 1024 * 1024
@@ -347,6 +347,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     for (src, dst, kind, channel, slot), entry in extra.grants.items():
                         if destinations[dst, kind] >= 3 and additional["ras_evidence"]:
                             identifiers.ingest(src, dst, kind, entry["evidence"], "ras_correlated", lcn=channel, timeslot=slot, weight=entry["count"])
+                            entry["census_ingested"] = True
                             g = grants_local.setdefault((channel, "ras_correlated_grant"), {"channel":channel,"kind":"ras_correlated_grant",
                                 "count":0,"timeslots":[],"example":entry["evidence"]})
                             g['count'] += entry['count']
@@ -495,6 +496,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                 carrier_contexts[f.name] = (f'TIER_II:FREQ-{f.hz}-CC-{cc}', 0)
     for (hz, cc), count in sorted(local.items()):
         networks.append(tier2_network(hz, cc, count))
+    correlate_identifiers(extra_results, extra_files, census_files, census_contexts)
     census.attach(networks, census_files, census_contexts, options, carrier_contexts)
     if not networks:
         raise AnalysisError("Nessun controllo, sito o portante DMR riconoscibile con evidenze sufficienti.")
@@ -502,7 +504,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
         digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
     return {"schema_version": 3, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
             "input_sha256": digest, "unpacked_bytes": expected_bytes, "networks": networks, "files": inventories,
-            "summary": {"networks": len(networks), "messages": sum(f["messages"] for f in inventories),
+            "summary": {**network_counts(networks), "networks": len(networks), "messages": sum(f["messages"] for f in inventories),
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
                         "neighbor_crc_valid": sum(e.get("crc16_count", e["count"]) for n in networks for e in n["edges"])},
             "excluded": dict(excluded), "excluded_examples": excluded_examples,
@@ -521,3 +523,12 @@ def _digest(stream):
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         digest.update(chunk)
     return digest.hexdigest()
+
+
+def network_counts(networks):
+    tier3 = [n for n in networks if n['model'] in MODELS and not n.get('inventory_only')]
+    motorola = [n for n in networks if n['model'] in ('CAPACITY_PLUS', 'CONNECT_PLUS') and not n.get('inventory_only')]
+    return {'tier3_networks': len(tier3), 'tier3_sites': sum(len(n['nodes']) for n in tier3),
+            'motorola_groups': len(motorola), 'motorola_sites': sum(len(n['nodes']) for n in motorola),
+            'conventional_carriers': sum(n.get('protocol') == 'TIER_II' for n in networks),
+            'inventory_groups': sum(bool(n.get('inventory_only')) for n in networks)}

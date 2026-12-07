@@ -57,7 +57,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_demo_recovers_other_network_without_hardcoded_plan(self):
         data = analyze(self.demo())
-        self.assertEqual(data["summary"], {"networks":1,"messages":72,"sites":4,"edges":9,"neighbor_crc_valid":54})
+        self.assertEqual({k:data["summary"][k] for k in ("networks","messages","sites","edges","neighbor_crc_valid")}, {"networks":1,"messages":72,"sites":4,"edges":9,"neighbor_crc_valid":54})
         net=data["networks"][0]
         self.assertEqual(net["key"],"LARGE:9")
         self.assertEqual(net["profile"],"hytera-experimental")

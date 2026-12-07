@@ -30,6 +30,7 @@ def main():
         reference=os.environ.get('RADIOFOUNDRY_ROOT',str(ROOT/'.compat/radiofoundry'))
         subprocess.run(['node',str(ROOT/'scripts/merge_fixture.mjs'),reference,str(out)],check=True)
         subprocess.run([sys.executable,'-c','import sys,pathlib;sys.path.insert(0,"tests");from test_recognition import ras_capture;ras_capture(pathlib.Path(sys.argv[1]))',str(out)],cwd=ROOT,check=True)
+        subprocess.run([sys.executable,'-c','import sys,pathlib;sys.path.insert(0,"tests");from test_evidence_consistency import identifier_capture;identifier_capture(pathlib.Path(sys.argv[1]))',str(out/'correlated.zip')],cwd=ROOT,check=True)
         server = subprocess.Popen([sys.executable, "-u", "-m", "dmranalyzer", "--no-browser", "--port", "0"], cwd=ROOT,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
@@ -405,6 +406,8 @@ def main():
                 assert page.evaluate('CP.networks[0].key')=='SMALL:9'
                 assert page.locator('#sites tr').count()==5
                 assert 'RAS' in page.locator('#warnings').inner_text()
+                assert '1 reti Tier III' in page.locator('#input-name').inner_text()
+                assert page.evaluate('REPORT.data.summary.tier3_sites')==5
                 for c in page.locator('.cp-row-select').all():c.uncheck()
                 page.locator('#cp-select-0-2').check()
                 page.locator('#cp-select-0-11').check()
@@ -419,6 +422,30 @@ def main():
                 page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
                 page.locator('#cp-merge-preview').click()
                 assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                # Cross-file RAS support must survive the UI and actual codeplug
+                # generation, while retaining both literal source references.
+                page.goto(address)
+                page.locator('#capture-file').set_input_files(str(out/'correlated.zip'))
+                page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
+                tg=page.evaluate('REPORT.data.networks[0].census.all.find(r=>r.kind===\'talkgroup\'&&r.id===77)')
+                assert tg['evidence_level']=='ras_payload_correlated' and tg['export_default']
+                page.locator('#identifier-kind').select_option('talkgroup')
+                page.locator('#identifier-search').fill('77')
+                page.locator('#identifier-table tbody tr').click()
+                assert 'Payload correlato' in page.locator('#identifier-detail').inner_text()
+                assert 'Annuncio RAS della rete' in page.locator('#identifier-detail').inner_text()
+                assert page.evaluate('CP.networks[0].talkgroups.find(r=>r.id===77).export_default')
+                page.locator('#cp-channel-0-2-0').fill('3')
+                page.locator('#cp-provisional').check()
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text(),page.locator('#cp-status').inner_text()
+                proposed=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.contacts')
+                assert any(c['dmr']['number']==77 for c in proposed)
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+
                 # Tier II is a per-carrier scope; equal TG numbers never join carriers.
                 page.goto(address)
                 tier2=io.BytesIO()
@@ -428,6 +455,8 @@ def main():
                 page.locator('#capture-file').set_input_files({'name':'tier2.zip','mimeType':'application/zip','buffer':tier2.getvalue()})
                 page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
                 assert 'Portante' in page.locator('#title').inner_text()
+                assert '2 portanti locali candidate' in page.locator('#input-name').inner_text()
+                assert 'portante locale candidata' in page.locator('#metrics').inner_text()
                 assert page.evaluate("CP.networks.every(n=>n.protocol==='TIER_II'&&n.network_id===null)")
                 for c in page.locator('.cp-net').all():c.check()
                 assert page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document.channels.length')==4

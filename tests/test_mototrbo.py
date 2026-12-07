@@ -105,7 +105,7 @@ class MotorolaTests(unittest.TestCase):
 
     def test_capacity_plus_neighbor_and_rest_are_site_local(self):
         lines=cap_capture()+[row('CC:1 CSBK CAP+ SITE:1 NEIGHBORS',cap_neighbor())]*3
-        lines.append(row('CC:1 CSBK CAP+ SITE STATUS',csbk(62,16,[(19,5,5),(24,8,0x82)])))
+        lines.append(row('CC:1 CSBK CAP+ SITE STATUS',csbk(62,16,[(16,2,3),(19,5,5),(24,8,0x82)])))
         net=analyze(self.capture(lines),{'capacity_plus_group':'DEMO'})['networks'][0]
         self.assertEqual(net['key'],'CAPACITY_PLUS:DEMO')
         self.assertIsNone(net['plan'])
@@ -116,6 +116,17 @@ class MotorolaTests(unittest.TestCase):
         self.assertEqual([(t['lsn'],t['channel'],t['timeslot']) for t in net['traffic']],[(1,1,1),(7,4,1)])
         self.assertIn((5,3),[(r['lsn'],r['channel']) for r in net['channels']])
         self.assertTrue(all(c['tag']=='U' for c in net['channels']))
+
+    def test_site_status_fragment_encoding_differs_from_neighbor_lcss(self):
+        for segment in range(4):
+            with self.subTest(segment=segment):
+                # Identical payload bytes: only the initial/single segment may
+                # declare activity. A last fragment must not invent LSN 5–8.
+                frame=csbk(62,16,[(16,2,segment),(19,5,3),(24,8,0x0F)])
+                data=analyze(self.capture(cap_capture()+[row('CC:1 CSBK CAP+ SITE STATUS',frame)]))
+                net=data['networks'][0]
+                self.assertEqual([r['lsn'] for r in net['traffic']], [5,6,7,8] if segment in (2,3) else [])
+                self.assertIn(3,[r['lsn'] for r in net['channels'] if r['role']=='rest'])
 
     def test_capacity_plus_csbk_only_identification(self):
         net=analyze(self.capture([row('CC:3 CSBK CAP+ NEIGHBORS',cap_neighbor())]*3))['networks'][0]

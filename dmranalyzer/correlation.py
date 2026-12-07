@@ -1,6 +1,7 @@
 """Network-scoped channel/frequency correlations and an explicitly provisional plan."""
 import collections
 from .errors import AnalysisError
+from .recognition import color_code
 
 
 def enrich(networks, evidence, options, fit_plan, frequency, mhz):
@@ -84,6 +85,11 @@ def enrich(networks, evidence, options, fit_plan, frequency, mhz):
                 node['freq_hz'] = manual_controls.get((node['site'], node['channel']), frequency(plan, node['channel']))
                 node['freq_mhz'] = mhz(node['freq_hz'])
                 node['tag'] = 'P' if node['freq_hz'] else 'U'
+        for node in net['nodes']:
+            received_sources = [e for e in sources if e['identity'][2] == node['site']
+                                and (not node.get('control_received') or e['role'] == 'control' and e['frequency_hz'] == node['freq_hz'])]
+            if received_sources:
+                node.update(color_code(received_sources, node['channel']))
         rows = {}
         for row in net['channels']:
             token = row['site'], row['channel']
@@ -112,6 +118,13 @@ def enrich(networks, evidence, options, fit_plan, frequency, mhz):
                 row.update(tag='R', status='received_frequency_plan_lcn', cc=matching['cc'],
                            evidence={'grant': row.get('evidence') or {}, 'identity': matching['identity_evidence'],
                                      'integrity': 'received_frequency_candidate_plan_lcn'})
+        for token, row in rows.items():
+            received_sources = [e for e in sources if e['identity'][2] == token[0] and e['role'] == 'traffic'
+                                and e['frequency_hz'] is not None and mhz(e['frequency_hz']) == row['freq_mhz']]
+            if received_sources:
+                row.update(color_code(received_sources, row['channel']))
+                if row['cc_status'] == 'conflict':
+                    net['warnings'].append(f'Color Code discordanti sulla portante Site {token[0]} LCN {token[1]}: nessuna scelta automatica.')
         weak = [r for r in rows.values() if r.get('count', 0) < 3 and r.get('status', '').startswith(('logger_grant', 'ras_correlated'))]
         net['unconfirmed_channels'] = [{**r, 'freq_mhz': 'non determinata', 'tag': 'U'} for r in weak]
         if weak:

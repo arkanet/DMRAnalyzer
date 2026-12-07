@@ -146,7 +146,9 @@ class FileCollector:
             # Source site comes from repeated SLC / Neighbor identities, after
             # reading the whole file. No site or network is guessed from CC.
             self._channel("CAPACITY_PLUS", None, field(v, 96, 19, 5), "rest", evidence)
-            if field(v, 96, 16, 2) in (0, 1):
+            # Site Status uses SegmentIndicator (2=first, 3=single),
+            # unlike the LCSS encoding (0/1) in Capacity Plus Neighbors.
+            if field(v, 96, 16, 2) in (2, 3):
                 # First voice bitmap, slots 1..8. High bitmap is variable length
                 # and continuation-dependent: leave it out until reassembled.
                 for i in range(8):
