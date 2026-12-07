@@ -403,7 +403,7 @@ def main():
                 page.locator('#capture-file').set_input_files(str(out/'synthetic.zip'))
                 page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
                 assert page.evaluate('CP.networks[0].key')=='SMALL:9'
-                assert page.locator('#sites tbody tr').count()==5
+                assert page.locator('#sites tr').count()==5
                 assert 'RAS' in page.locator('#warnings').inner_text()
                 for c in page.locator('.cp-row-select').all():c.uncheck()
                 page.locator('#cp-select-0-2').check()
