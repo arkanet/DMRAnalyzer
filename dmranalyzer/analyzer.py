@@ -485,17 +485,17 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     from .correlation import enrich
     enrich(networks, extra_results, options, fit_plan, plan_frequency, mhz)
     occupied = {hz for n in networks for node in n["nodes"] for hz in node["received_frequencies"]}
-    local = collections.defaultdict(collections.Counter)
+    local = collections.Counter()
+    carrier_contexts = {}
     for f in extra_files:
         if f.hz and f.hz not in occupied and f.dmr >= 3 and f.trunk_markers < 3:
             cc = dominant_value(f.cc)
             if cc is not None:
-                local[f.hz][cc] += f.dmr
-    for hz, counts in sorted(local.items()):
-        cc = dominant_value(counts)
-        if cc is not None:
-            networks.append(tier2_network(hz, cc, counts[cc]))
-    census.attach(networks, census_files, census_contexts, options)
+                local[f.hz, cc] += f.dmr
+                carrier_contexts[f.name] = (f'TIER_II:FREQ-{f.hz}-CC-{cc}', 0)
+    for (hz, cc), count in sorted(local.items()):
+        networks.append(tier2_network(hz, cc, count))
+    census.attach(networks, census_files, census_contexts, options, carrier_contexts)
     if not networks:
         raise AnalysisError("Nessun controllo, sito o portante DMR riconoscibile con evidenze sufficienti.")
     with path.open("rb") as stream:

@@ -282,8 +282,9 @@ def serial(entry):
     return result
 
 
-def attach(networks, files, contexts, options):
+def attach(networks, files, contexts, options, carrier_contexts=None):
     """Resolve file attribution first, then aggregate per site and once per network."""
+    carrier_contexts = carrier_contexts or {}
     lookup = {n['key']: n for n in networks}
     received, mapped = collections.defaultdict(set), collections.defaultdict(set)
     for net in networks:
@@ -305,7 +306,7 @@ def attach(networks, files, contexts, options):
         if verified and explicit and next(iter(explicit)) != verified:
             raise AnalysisError('Associazione sorgente in conflitto con l’identità ricevuta nel log.')
         if f.voice_keys:
-            context = verified or (next(iter(explicit)) if explicit else None)
+            context = verified or (next(iter(explicit)) if explicit else carrier_contexts.get(f.name))
             if context is None and len(received[f.frequency_hz]) == 1:
                 context = next(iter(received[f.frequency_hz]))
             if context is None and not received[f.frequency_hz] and len(mapped[f.frequency_hz]) == 1:
@@ -321,6 +322,9 @@ def attach(networks, files, contexts, options):
             elif explicit:
                 key, site = next(iter(explicit))
                 attributed = 'user'
+            elif f.name in carrier_contexts:
+                key, site = carrier_contexts[f.name]
+                attributed = 'carrier_file'
             elif len(received[entry['receiver_hz']]) == 1:
                 key, site = next(iter(received[entry['receiver_hz']]))
                 attributed = 'received_frequency'

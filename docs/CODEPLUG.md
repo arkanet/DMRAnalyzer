@@ -411,3 +411,9 @@ creare un sistema Tier III. Due portanti con lo stesso TG rimangono separate.
 Capacity Plus e Connect Plus mantengono il proprio export convenzionale senza
 promettere un inseguimento trunk proprietario. La classificazione non sostituisce
 un collaudo via radio e non configura autenticazione, chiavi o accesso trasmittente.
+
+Le catture della stessa frequenza con CC diversi mantengono gruppi e contatti
+separati, anche se hanno durate diverse. Il censimento usa il contesto del file;
+gli eventi senza CC su una frequenza condivisa rimangono non attribuiti se ambigui.
+Una mappa manuale di controllo conserva la RX esplicita anche con una sola ancora,
+senza richiedere o inventare un piano lineare.

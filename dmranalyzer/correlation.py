@@ -19,12 +19,21 @@ def enrich(networks, evidence, options, fit_plan, frequency, mhz):
                 details[token] = {'source': 'traffic_grant_payload_correlation', 'count': e['correlation_count'],
                                   'evidence': e['correlation_evidence'], 'cc': e['cc']}
         manual = {(site, channel): hz for (network, site, channel), hz in options['channel_frequencies'].items() if network == key}
+        manual_controls = {}
         for token, hz in manual.items():
             if token[0] not in {n['site'] for n in net['nodes']}:
                 raise AnalysisError(f'Mappa {key}: Site {token[0]} non osservato o annunciato nella rete.')
+            control = next((n for n in net['nodes'] if (n['site'], n['channel']) == token), None)
+            if control and control.get('control_received') and control['freq_hz'] != hz:
+                net['warnings'].append(f'Mappa manuale LCN {token[1]} Site {token[0]} in conflitto con il controllo ricevuto: non applicata.')
+                continue
             if mapping[token] and mapping[token] != {hz}:
                 net['warnings'].append(f'Mappa manuale LCN {token[1]} Site {token[0]} in conflitto con una correlazione ricevuta: non applicata.')
                 continue
+            if control:
+                manual_controls[token] = hz
+                if not control.get('control_received'):
+                    control.update(freq_hz=hz, freq_mhz=mhz(hz), tag='P', channel_status='candidate', channel_origin='manual_map')
             mapping[token].add(hz)
             details[token] = {'source': 'manual_map', 'count': 0, 'cc': None}
         anchors, anchor_evidence = [], []
@@ -33,7 +42,7 @@ def enrich(networks, evidence, options, fit_plan, frequency, mhz):
                 anchors.append((node['channel'], node['freq_hz']))
                 anchor_evidence.append({'site': node['site'], 'channel': node['channel'], 'rx_hz': node['freq_hz'], 'source': 'received_control_neighbor'})
             incoming = [e for e in net['edges'] if e['destination'] == node['site']]
-            if incoming and all(e.get('integrity') == 'logger_repeated' for e in incoming):
+            if incoming and all(e.get('integrity') == 'logger_repeated' for e in incoming) and node.get('channel_origin') != 'manual_map':
                 node['channel_status'] = 'candidate'
                 node['channel_origin'] = 'repeated_neighbor_logger'
             node['channel_type'] = 'Control' if node.get('control_received', node['received']) else 'Controllo previsto / traffico ricevuto'
@@ -72,7 +81,7 @@ def enrich(networks, evidence, options, fit_plan, frequency, mhz):
                     if 0 < channel < 4095:
                         node.update(channel=channel, channel_status='candidate', channel_origin='inverse_linear_plan')
             if not node.get('control_received', node['received']) and node['channel'] is not None:
-                node['freq_hz'] = frequency(plan, node['channel'])
+                node['freq_hz'] = manual_controls.get((node['site'], node['channel']), frequency(plan, node['channel']))
                 node['freq_mhz'] = mhz(node['freq_hz'])
                 node['tag'] = 'P' if node['freq_hz'] else 'U'
         rows = {}

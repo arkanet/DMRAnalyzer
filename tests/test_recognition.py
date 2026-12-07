@@ -100,6 +100,30 @@ class RecognitionTests(unittest.TestCase):
             self.assertEqual(n['nodes'][0]['site'],0);self.assertTrue(n['nodes'][0]['local_site'])
             self.assertEqual(n['census']['summary']['talkgroups'],1)
 
+    def test_same_frequency_different_cc_keeps_file_scopes_for_equal_and_unequal_captures(self):
+        for count in (4,40):
+            with self.subTest(count=count):
+                p=self.root/'two_cc.zip'
+                with zipfile.ZipFile(p,'w') as archive:
+                    for cc,n in ((1,count),(7,4)):
+                        archive.writestr(f'capture{cc}_446006250_Hz.log','\n'.join([f'20260101 120000,PASSED,CC:{cc} VOICE HEADER FLC GROUP VOICE CHANNEL USER FM:{1000+cc} TO:{80+cc}']*n))
+                d=analyze(p);self.assertEqual(len(d['networks']),2)
+                for net in d['networks']:
+                    cc=net['nodes'][0]['cc']
+                    self.assertEqual({r['id'] for r in net['census']['all'] if r['kind']=='talkgroup'},{80+cc})
+                    self.assertEqual({r['id'] for r in net['census']['all'] if r['kind']=='radio'},{1000+cc})
+
+    def test_manual_control_frequency_survives_without_interpolation_anchors(self):
+        p=self.root/'capture_420025000_Hz.log'
+        p.write_text('\n'.join([slc(2)]*4+[ras_aloha(2)]*4+[
+            '20260101 120000,PASSED,CC:0 RAS:2 SMALL NEIGHBOR NETWORK:9 SITE:1 LCN:14 CHANID:29 THIS NETWORK:9 SITE:2']*4))
+        d=analyze(p,{'channel_map':[{'network':'SMALL:9','site':1,'channel':14,'frequency_mhz':'420.1625'}]})
+        n=d['networks'][0];self.assertIsNone(n['plan'])
+        control=next(s for s in n['nodes'] if s['site']==1)
+        self.assertEqual((control['channel'],control['freq_hz'],control['channel_origin'],control['tag']),(14,420162500,'manual_map','P'))
+        profile=make_profiles(d)['networks'][0]
+        self.assertEqual(next(s for s in profile['sites'] if s['site']==1)['freq_hz'],420162500)
+
     def test_manual_tier3_map_conflict_is_reported_without_moving_received_carrier(self):
         d=analyze(ras_capture(self.root),{'channel_map':[{'network':'SMALL:9','site':1,'channel':16,'frequency_mhz':'430.1'}]})
         n=d['networks'][0];r=next(r for r in n['channels'] if r['site']==1 and r['channel']==16)
