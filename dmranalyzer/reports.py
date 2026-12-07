@@ -30,6 +30,11 @@ def exports(data):
              "LCN* = ricostruzione candidata da piano/correlazione; [R] NON certifica il valore LPCN.",
              "Archi = annunci diretti Neighbor, non collegamenti fisici o visibilita RF.",
              "I nomi dei file e i call_events non sono una conferma indipendente degli LCN.", ""]
+    summary = data.get('summary', {})
+    if 'tier3_networks' in summary:
+        lines += [f"Reti Tier III: {summary['tier3_networks']} | Siti Tier III: {summary['tier3_sites']} | "
+                  f"Gruppi MOTOTRBO: {summary['motorola_groups']} | Portanti locali candidate: {summary['conventional_carriers']} | "
+                  f"Inventari senza topologia: {summary['inventory_groups']}", ""]
     for net in data["networks"]:
         heading = "Gruppo utente/cattura" if net["model"] == "CAPACITY_PLUS" else "Network"
         lines += [f"{heading} {net['network']} - {net['model']}", "    Chiave: " + net["key"],

@@ -417,3 +417,17 @@ separati, anche se hanno durate diverse. Il censimento usa il contesto del file;
 gli eventi senza CC su una frequenza condivisa rimangono non attribuiti se ambigui.
 Una mappa manuale di controllo conserva la RX esplicita anche con una sola ancora,
 senza richiedere o inventare un piano lineare.
+
+
+### Evidenze e Color Code (0.8.1)
+
+Le proposte CC della rete Tier III conservano origine, conteggi e file ricevuti
+nei campi `cc_status` e `cc_evidence` del profilo. La tabella mostra “proposto”;
+un conflitto tra CC forti non è risolto scegliendo il file più lungo. Una frequenza
+solo prevista non riceve il CC di un’altra portante per semplice vicinanza.
+Le correzioni dell’operatore restano applicabili prima dell’export e della fusione.
+
+I TG con evidenza `ras_payload_correlated` sono proposti con i riferimenti al grant,
+al payload e all’annuncio RAS della rete. Questa evidenza non converte un ID privato
+in TG né abilita una trasmissione. TX rimane sempre valorizzata: se ignota, TX=RX
+è soltanto il segnaposto del profilo RX-only.

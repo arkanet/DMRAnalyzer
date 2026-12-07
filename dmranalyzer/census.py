@@ -275,7 +275,7 @@ def serial(entry):
     # A single decoder-only FLC can contain an unverified bit error. Preserve it
     # in the inventory, but do not silently create a new destination in a radio.
     src = result['sources']
-    level = ('crc16_raw' if src.get('decoded_crc16') else 'ras_correlated' if src.get('ras_correlated', 0) >= 3 else 'event_logger' if src.get('call_events')
+    level = ('crc16_raw' if src.get('decoded_crc16') else 'ras_payload_correlated' if src.get('ras_payload_correlated', 0) >= 3 else 'ras_correlated' if src.get('ras_correlated', 0) >= 3 else 'event_logger' if src.get('call_events')
              else 'repeated_decoder' if src.get('decoded_passed', 0) >= 3 else 'unconfirmed_decoder')
     result['evidence_level'] = level
     result['export_default'] = result['kind'] in ('talkgroup', 'radio') and level != 'unconfirmed_decoder'
@@ -373,6 +373,7 @@ def attach(networks, files, contexts, options, carrier_contexts=None):
                                      'all_calls': sum(e['classification'].startswith('all_call') for e in rows),
                                      'unknown_destinations': sum(e['kind']=='destination' for e in rows)},
                          'warnings': ['Osservazioni = righe/messaggi, non chiamate. Eventi distinti = EVENT_ID deduplicati per file e identificativo; non sommare fra ID/TG.',
+                                      'Il censimento di radio ID non è un elenco di terminali verificati; le destinazioni non classificate non sono TG.',
                                       'ALL deduplica gli identificativi fra siti della stessa rete. Gli ID uguali in reti diverse restano separati.',
                                       'I TO marcati (c) sono compressi: non esportati come ID grezzi. I TG recuperati dai campi a 24 bit con CRC valido restano nel censimento.',
                                       'call_events e FLC PASSED sono dati del logger, non verifiche indipendenti del CRC. Le attribuzioni manuali e per correlazione restano esplicite.']}

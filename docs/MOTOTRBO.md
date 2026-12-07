@@ -128,3 +128,20 @@ DMR convenzionali RX, con slot selezionabili, TG, liste RX e zona per rete.
 Questo percorso non implementa l'inseguimento trunking di queste famiglie.
 Per istruzioni, dati mancanti, suddivisione di liste/zone e limiti:
 [Codeplug RadioFoundry](CODEPLUG.md#canali-dmr-convenzionali-per-capacity-plusconnect-plus-050).
+
+
+### Site Status e Neighbor: codifiche distinte
+
+Il Site Status (opcode 62) usa SegmentIndicator: 0 continuazione, 1 ultimo,
+2 primo, 3 singolo. Solo 2/3 hanno una bitmap voce iniziale. Il Neighbor (opcode 59)
+usa LCSS: 0 singolo, 1 primo, 2 ultimo, 3 continuazione. Il rest LSN viene conservato
+anche nei frammenti non iniziali, senza interpretarne il payload come nuova bitmap.
+
+Riferimenti di formato del decoder SDRTrunk (implementazione DMRAnalyzer indipendente):
+- [SegmentIndicator](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/message/data/csbk/motorola/SegmentIndicator.java)
+- [CapacityPlusSiteStatus](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/message/data/csbk/motorola/CapacityPlusSiteStatus.java)
+- [LCSS](https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/module/decode/dmr/message/type/LCSS.java)
+
+I frammenti non vengono riassemblati: una bitmap alta o un indirizzo spezzato non
+è inferito dai byte di una continuazione. Frequenza di cattura e numero del rest
+LSN restano distinti finché manca una mappa o correlazione specifica.

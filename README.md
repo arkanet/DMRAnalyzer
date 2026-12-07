@@ -40,6 +40,22 @@ convenzionale / Tier II candidato**, separate per frequenza e CC. L’assenza di
 segnalazione trunk in una cattura non dimostra l’architettura dell’impianto; il
 programma non inventa un NET per un ripetitore convenzionale.
 
+## Correzioni dal confronto dei log (0.8.1)
+
+Capacity Plus Site Status distingue segmenti iniziali/singoli da continuazioni:
+queste ultime non sono bitmap voce e non creano nuovi LSN. Il Neighbor usa una
+codifica dei frammenti diversa, mantenuta separata.
+
+Un TG RAS con grant ripetuti e payload corrispondente può essere proposto anche
+quando gli annunci RAS sono in un altro file della stessa rete già identificata.
+Il dettaglio mostra entrambe le catture e mantiene l’etichetta di correlazione,
+senza dichiarare valido il CRC16 standard. Sorgente, destinazione, tipo chiamata,
+canale non ambiguo e intervallo temporale devono concordare.
+
+I Color Code consolidano solo sorgenti attribuite alla stessa identità e frequenza.
+I valori ricostruiti sono proposti; CC forti discordanti restano un conflitto da
+risolvere. I totali distinguono reti, gruppi, portanti candidate e inventari.
+
 ## Export RadioFoundry
 
 Dalla **0.5.0**, Capacity Plus e Connect Plus si importano come **canali DMR

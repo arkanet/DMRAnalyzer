@@ -172,3 +172,18 @@ formato voce, da solo, non attribuisce una portante a Capacity Plus.
 
 Un TG su portanti Tier II diverse rimane in namespace distinti. Non si trasferisce
 la rubrica di una portante ad altre solo perché la frequenza o il numero TG è simile.
+
+
+### Correlazioni RAS fra file (0.8.1)
+
+`ras_payload_correlated` richiede almeno tre grant RAS grezzi coerenti della stessa
+coppia sorgente/destinazione, tipo di indirizzo, LCN e slot, un payload dello stesso
+tipo entro dieci secondi e un’identità SLC già attribuita. Gli annunci RAS coerenti
+possono provenire da un altro file attribuito alla stessa rete; frequenza uguale,
+TG uguale o nome del file non bastano. Grant grezzo e testo contraddittori e grant
+concorrenti su LCN diversi non sono usati per questo percorso.
+
+L’export propone il TG correlato mantenendo le fonti e la confidenza. Non è una
+nuova verifica CRC16 e non implica decifrazione della voce. Gli ID individuali
+rimangono contatti privati opzionali, mai membri di liste TG. Nessuna All Call
+viene creata dal solo flag BROADCAST o dal valore 255.
