@@ -158,6 +158,9 @@ test('full tables survive native BIN and YAML merges without truncating entries 
   assert.equal(m.systems[0].fields.planBaseHz,420000000);assert.equal(merged.audit.runtime_table_complete,false);
   assert.deepEqual(merged.audit.runtime_tables[0].stored_only_lcns,[9,10,11,12]);
   assert.ok(merged.audit.warnings.some(w=>/12 LCN conservati/.test(w)));assert.equal(RF.validate(m).filter(p=>p.level==='error').length,0);
+  const occupied=Merge.loadBase('occupied.'+format,format==='bin'?merged.bytes:new TextEncoder().encode(merged.text));
+  const next=Merge.merge(occupied,baseYaml());const after=format==='bin'?RF.decode(Image.from(next.bytes)):await model(next.text);
+  assert.deepEqual(after.systems[0].entries,m.systems[0].entries);assert.equal(next.audit.runtime_tables[0].source,'base');assert.equal(next.audit.runtime_table_complete,false);
  }
 });
 test('256 stored entries is a global format capacity, independent of eight runtime entries',async()=>{
@@ -197,6 +200,9 @@ test('call preferences and every fixed-plan field are explicit and survive the o
   assert.equal(r.document.contacts.length,1);assert.equal(r.document.contacts[0].dmr.number,40);
   assert.match(CP.instructions(r),/emergenze/);assert.deepEqual(n.talkgroups.map(t=>t.id),[40]);
  }
+ const empty=fixture(4,1);empty.talkgroups=[];
+ assert.equal(run(empty,{calls:{followAll:true}},{monitor:false,allowProvisional:true}).ready,true);
+ assert.equal(run(empty,{calls:{followAll:false}},{monitor:true,allowProvisional:true}).ready,false);
  const noPlan=fixture(4,1);noPlan.frequency_plan=null;
  const r=run(noPlan,{systemStrategy:'full'});assert.equal(r.ready,true);const s=r.document.radioFoundry.systems[0].settings;
  assert.deepEqual([s.planBaseHz,s.planFirstLcn,s.planSep,s.planSplitHz,s.planTxLow,s.planNoLearn],[0,0,0,0,false,false]);

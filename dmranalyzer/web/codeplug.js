@@ -382,7 +382,7 @@ globalThis.DMRCodeplug=(()=>{
         doc.contacts.push({dmr:{id,name:name(prefix+(group?' G':' R')+r.id+(r.label?' '+r.label:'')),type:group?(r.id===0xFFFFFF?'AllCall':'GroupCall'):'PrivateCall',number:r.id,ring:false}});
         if(group)references.push(id);
       }
-      if(!references.length&&options.monitor===false)localErrors.push('Nessun TG disponibile: abilita il monitor di tutti i TG o completa il censimento.');
+      if(!references.length&&!calls.followAll)localErrors.push('Nessun TG disponibile: abilita il monitor di tutti i TG o completa il censimento.');
       const lists=[];
       for(let i=0;i<references.length;i+=LIMITS.groupMembers){
         const members=references.slice(i,i+LIMITS.groupMembers),id=systemId+'_grp'+(i/LIMITS.groupMembers+1);
@@ -401,7 +401,7 @@ globalThis.DMRCodeplug=(()=>{
             ...(groupList?{groupList}:{}),...(contact?{contact}:{}),radioFoundry:{mode:'T3',system:partId,transmit:false,acceptInvalidCrc:false}}});
           channelRefs.push(id);
         }
-        if(options.monitor!==false||!references.length)channel('ALL');
+        if(calls.followAll||!references.length)channel('ALL');
         lists.forEach((g,i)=>channel('TG '+(i+1),g.id,g.members[0]));
         doc.radioFoundry.systems.push({id:partId,type:'T3',name:partName,transmit:false,ownId:0,authenticates:false,sharing:'off',settings:{
           model:MODELS.indexOf(p.model),net:p.network_id,category,colorCode:base?.cc??1,...calls,
