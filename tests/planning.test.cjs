@@ -101,6 +101,21 @@ test('a single oversized site repeats its real controls across payload partition
  assert.ok(r.document.radioFoundry.systems.every(s=>s.entries.some(e=>e.control&&e.chan===1)));
  assert.equal(new Set(r.document.radioFoundry.systems.flatMap(s=>s.entries.map(e=>e.chan))).size,14);
 });
+test('a shared borrowed control does not copy an oversized source-site whitelist',()=>{
+ for(const sourceCount of [8,16]){
+  const n=fixture(2,1),controller=n.sites[0],trafficSite=sourceCount+1;
+  n.sites=Array.from({length:sourceCount},(_,i)=>({...controller,site:i+1}));
+  n.sites.push({...controller,site:trafficSite,control_received:false,channel:null,freq_hz:null});
+  n.traffic_channels=[{site:trafficSite,channel:2,freq_mhz:'420.01250',cc:1,tag:'R',channel_status:'announced'}];
+  const before=structuredClone(n),r=run(n,{systemStrategy:'split',channelEdits:[{id:'master:'+trafficSite,enabled:false}]});
+  assert.equal(r.ready,true,r.errors.join('\n'));
+  const profiles=r.audit[0].profiles,borrower=profiles.find(p=>p.entries.some(e=>e.channel===2));
+  assert.ok(profiles.every(p=>p.sites.length<=8));assert.deepEqual([...borrower.sites].sort((a,b)=>a-b),[sourceCount>8?9:1,trafficSite]);
+  assert.equal(borrower.entries.find(e=>e.control).sites.length,1);
+  assert.deepEqual([...new Set(profiles.flatMap(p=>p.sites))].sort((a,b)=>a-b),Array.from({length:trafficSite},(_,i)=>i+1));
+  assert.deepEqual(n,before);
+ }
+});
 test('too many generated systems fail instead of truncating or exceeding executable slots',()=>{
  const r=run(fixture(66,1),{systemStrategy:'split'});assert.equal(r.ready,false);assert.equal(r.yaml,null);
  assert.ok(r.errors.some(e=>/8 sistemi/.test(e)));

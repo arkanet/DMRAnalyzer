@@ -158,7 +158,11 @@ globalThis.DMRCodeplug=(()=>{
       if(!rows.length)continue;
       let controls=rows.filter(e=>e.control),traffic=rows.filter(e=>!e.control);
       if(!controls.length){
-        controls=[allControls[0]];
+        const borrowed=allControls[0],last=profiles[profiles.length-1];
+        const sourceSite=borrowed.sites.find(s=>last?.sites.includes(s))??borrowed.sites[0];
+        // A shared control is one usable reference, not a requirement to copy
+        // every source site's identity into the borrowed profile's whitelist.
+        controls=[{...borrowed,sites:[sourceSite]}];
         warnings.push('Site '+site+': controllo proprio non determinato; il profilo usa un controllo selezionato di un altro sito della stessa rete. Questo non conferma il controllo né la raggiungibilità del Site '+site+'.');
       }
       for(let c=0;c<controls.length;c+=LIMITS.controls){
@@ -170,7 +174,7 @@ globalThis.DMRCodeplug=(()=>{
         }
       }
     }
-    warnings.push(profiles.length+' profili della stessa rete nella stessa zona: selezione manuale. Nessun roaming automatico tra profili; la scansione RadioFoundry salta i canali trunk. Contatti e TGL restano condivisi.');
+    warnings.push(profiles.length+' profili della stessa rete nella stessa zona: passaggio manuale. Nessun roaming automatico tra profili; la scansione RadioFoundry salta i canali trunk. Contatti e TGL restano condivisi.');
     return {profiles,errors,warnings,strategy:'split',sitePolicy:policy};
   }
 
