@@ -1,20 +1,22 @@
-# DMRAnalyzer 0.8.1
+# DMRAnalyzer 0.9.0
 
-Correzioni emerse dal confronto indipendente dei log, con regressioni sintetiche.
+Reti Tier III oltre otto mappature esplicite: piano fisso oppure profili equivalenti.
 
-- Capacity Plus Site Status: bitmap solo sui segmenti iniziali/singoli (2/3).
-  Ultimi segmenti e continuazioni (0/1) mantengono il rest channel, ma non creano
-  falsi canali di traffico. I Neighbor conservano la propria codifica LCSS distinta.
-- TG RAS: grant ripetuti e payload con sorgente/destinazione/orario coerenti possono
-  usare annunci RAS di un altro file già attribuito alla stessa rete. Evidenza
-  `ras_payload_correlated`, con riferimenti grant, payload e annuncio; nessun CRC16
-  standard dichiarato valido. Senza supporto, con identità diversa o grant isolati,
-  la destinazione resta debole e non viene proposta automaticamente.
-- Grant concorrenti su LCN diversi non generano un’ancora arbitraria.
-- Color Code consolidato per identità e portante ricevuta, con proposte e conflitti
-  espliciti. Un file più grande non prevale su un altro CC ricevuto con evidenze forti.
-  Nessun CC viene trasferito automaticamente a una frequenza soltanto interpolata.
-- Riepilogo distinto per reti Tier III, gruppi MOTOTRBO, portanti locali candidate
-  e inventari senza topologia; compatibilità mantenuta per i vecchi totali JSON.
-- Editor, export e fusione BIN/YAML conservano TX valorizzata e aggiunte RX-only.
-  Nessun log, codeplug o identificativo personale viene pubblicato.
+- Adattamento ai limiti selezionabile: automatico, tabella esplicita, piano fisso,
+  profili con passaggio manuale. L’interfaccia propone automatico; le vecchie
+  chiamate API senza opzione mantengono la tabella esplicita.
+- Il piano fisso richiede un piano acquisito/manuale e accettazione dei dati
+  provvisori. Controlli, frequenze/TX discordanti e CC non compatibili restano
+  espliciti. Base TX, passo, verso e split sono verificati nel codec nativo.
+- Whitelist aperta separata e volontaria: lista vuota significa qualsiasi sito
+  della stessa MODEL/NET e categoria. La selezione dei siti resta il default.
+- Suddivisione senza troncamenti, mantenendo controlli e identità originale,
+  una zona di rete e contatti/TGL condivisi. Il passaggio fra profili è manuale:
+  non aggiunge roaming o scansione trunk al firmware RadioFoundry.
+- La fusione ammette identità equivalenti soltanto nelle nuove aggiunte quando
+  autorizzate esplicitamente dal generatore. Un’identità già presente nella base
+  resta protetta; il limite dei primi otto slot sistema rimane applicato.
+- Selezioni e strategia persistono nell’HTML offline; JSON e guida Markdown
+  distinguono righe esplicite da righe coperte dal piano, sempre con RX/TX.
+- Test sintetici per piani, eccezioni CC/TX, split duplex, whitelist, profili,
+  codec nativo, fusione BIN/YAML e browser. Nessun dato personale nel repository.

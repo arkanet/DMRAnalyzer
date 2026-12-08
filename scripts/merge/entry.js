@@ -96,13 +96,17 @@ export function loadBase(filename,input){
   const base={filename,format,...(format==='yaml'?{text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)}:{bytes:bytes.slice()})};
   const loaded=inspect(base);return {...base,summary:counts(loaded.model),warnings:loaded.notes.map(n=>'Nota importatore base: '+n.code)};
 }
-function checkSystems(base,addition){
-  const identities=new Set((base.systems||[]).map(identityKey).filter(Boolean));
+function checkSystems(base,addition,options){
+  if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(k=>k!=='allowSystemPartitions')
+     ||options.allowSystemPartitions!==undefined&&typeof options.allowSystemPartitions!=='boolean')fail('Opzioni della fusione non valide.');
+  const existing=new Set((base.systems||[]).map(identityKey).filter(Boolean)),added=new Map();
   for(const s of addition.systems||[]){
     const key=identityKey(s);
-    if(key&&identities.has(key))fail('Sistema già presente nella base: '+s.name+'. Deseleziona la rete dalle aggiunte; il sistema esistente non viene sovrascritto.');
-    if(key)identities.add(key);
+    if(key&&existing.has(key))fail('Sistema già presente nella base: '+s.name+'. Deseleziona la rete dalle aggiunte; il sistema esistente non viene sovrascritto.');
+    if(key&&added.has(key)&&!(options.allowSystemPartitions&&s.type===1))fail('Sistema già presente nelle aggiunte: '+s.name+'. I profili equivalenti richiedono l’opzione esplicita di suddivisione.');
+    if(key){const names=added.get(key)||[];names.push(s.name);added.set(key,names);}
   }
+  return [...added].filter(([,names])=>names.length>1).map(([identity,profiles])=>({identity,profiles,selection:'manual'}));
 }
 function uniqueName(value,used,max=16){
   const size=s=>new TextEncoder().encode(s).length;
@@ -163,14 +167,15 @@ function checkAddition(doc){
   for(const row of doc.channels||[]){const c=Object.values(row)[0];if(!positive(c.rxFrequency)||!positive(c.txFrequency))fail('Ogni canale aggiunto richiede RX e TX positive sulla griglia di 10 Hz.');}
   for(const row of doc.contacts||[])if(row.dmr?.type==='AllCall'&&Number(row.dmr.number)!==0xFFFFFF)fail('AllCall RadioFoundry richiede 16777215. Usa GroupCall per All Call locali, di zona o personalizzate.');
 }
-export function merge(base,additionYaml){
+export function merge(base,additionYaml,options={}){
   // Re-read for every preview/download; never mutate the loaded base or its bytes.
   const original=inspect(base),incoming=readYaml(additionYaml);
   checkAddition(incoming.doc);
   if(incoming.notes.length)fail('Le aggiunte contengono elementi non importabili: '+incoming.notes.map(n=>n.code).join(', '));
   const before=counts(original.model),added=counts(incoming.model);
-  checkSystems(original.model,incoming.model);
-  const audit={format:base.format,before,added,after:null,renamed:[],warnings:[...base.warnings],remapped_ids:0};
+  const partitions=checkSystems(original.model,incoming.model,options);
+  const audit={format:base.format,before,added,system_partitions:partitions,after:null,renamed:[],warnings:[...base.warnings],remapped_ids:0};
+  if(partitions.length)audit.warnings.push('Profili con la stessa identità di rete aggiunti esplicitamente: passaggio manuale, nessun roaming automatico tra profili.');
   const duplicates=duplicateChannels(original.model,incoming.model);
   if(duplicates)audit.warnings.push(duplicates+' canali con parametri RX/TG già presenti: aggiunti separatamente, senza deduplicare reti diverse.');
   if(base.format==='yaml'){

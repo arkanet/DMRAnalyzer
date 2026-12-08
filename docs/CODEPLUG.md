@@ -431,3 +431,74 @@ I TG con evidenza `ras_payload_correlated` sono proposti con i riferimenti al gr
 al payload e all’annuncio RAS della rete. Questa evidenza non converte un ID privato
 in TG né abilita una trasmissione. TX rimane sempre valorizzata: se ignota, TX=RX
 è soltanto il segnaposto del profilo RX-only.
+
+
+## Piano fisso e profili equivalenti (0.9.0)
+
+Il limite di otto voci riguarda la tabella programmata: un piano fisso può
+risolvere ulteriori LCN. Gli otto siti sono invece una whitelist opzionale:
+lista vuota significa qualsiasi sito della stessa MODEL/NET e categoria.
+Rimangono quattro controlli programmati e otto slot sistema eseguibili.
+
+### Uso nel rapporto
+
+1. Seleziona e verifica siti, canali e CC. Conferma i dati provvisori quando occorre.
+2. Scegli **Adattamento ai limiti**: automatico (default UI), solo tabella,
+   sistema unico con piano, oppure profili espliciti con passaggio manuale.
+3. **Siti ammessi** resta limitato alla selezione. Apri la whitelist solo quando
+   vuoi ammettere altri siti della stessa identità di rete.
+4. **Verifica codeplug** mostra LCN selezionati, righe esplicite, copertura del
+   piano e sistemi creati. Verifica la fusione prima di scaricare il file unito.
+
+Il piano deve provenire da `frequency_plan` del profilo o dall’interpolazione
+manuale applicata nel rapporto. La sola coincidenza numerica di due righe non
+attiva una formula di nascosto. Il passo deve essere uno di quelli RadioFoundry;
+la base è normalizzata al minimo LCN selezionato. L’operatore deve accettare i
+valori provvisori: un piano esatto non è una verifica RF del canale previsto.
+
+RadioFoundry memorizza la base **MS TX**, non la RX. Il generatore conserva il
+segno dello split e controlla che ogni riga coperta riproduca esattamente RX e TX.
+Nel YAML le frequenze del piano hanno unità MHz esplicite: numeri in Hz senza
+unità verrebbero interpretati come MHz dall’importatore. Split zero e TX=RX sono
+soltanto segnaposto quando l’uplink non è noto; sistemi e canali restano RX-only.
+
+Il lookup fisso eredita il CC del controllo attivo (`T3_CC_ANY`). Per coprire una
+riga con la formula, tutti i controlli selezionati devono avere lo stesso CC e la
+riga deve usarlo. Un CC diverso, una TX o una RX fuori dal piano resta esplicita.
+I controlli non vengono mai rimossi per rientrare nel limite di quattro. Le
+formule possono risolvere anche LCN non selezionati: la whitelist limita i siti,
+non l’intervallo di LCN. L’apprendimento dei canali annunciati dalla rete resta
+abilitato come nel profilo precedente e ha precedenza su tabella e formula.
+
+### Suddivisione e fusione
+
+La suddivisione mantiene MODEL, NET e categoria. Crea nomi P1, P2, ecc.; prova a
+conservare un sito intero, suddividendo i siti grandi con controlli ripetuti.
+Un sito senza controllo noto conserva questa limitazione: il controllo selezionato
+di un altro sito non prova la sua raggiungibilità. Nessun controllo viene inventato.
+Contatti e TGL vengono creati una volta per rete; i canali dei profili stanno nella
+stessa zona (divisa solo oltre il limite di 80 canali per zona).
+
+Ogni profilo deve avere almeno un controllo, massimo quattro controlli e otto
+voci esplicite; la whitelist chiusa ha massimo otto siti. Se servono più di otto
+sistemi in totale, inclusa la base, la generazione/fusione si ferma senza tagli.
+Il roaming Tier III resta interno al profilo attivo. **Nessun roaming automatico
+fra profili**, nessuna scansione trunk aggiunta dal codeplug.
+
+Il risultato include `merge_options.allowSystemPartitions`; l’interfaccia lo
+passa alla fusione. Solo le identità Tier III ripetute fra le nuove aggiunte sono
+ammesse con questa opzione. Una stessa identità già nella base resta bloccata,
+senza sovrascritture. Il validatore RadioFoundry può segnalare `mode_same_identity`
+come avviso sui profili equivalenti; è atteso e viene riportato in `Fusione.json`.
+La rilettura BIN conserva record, riferimenti e impostazioni preesistenti.
+
+`Verifica.json` conserva le righe selezionate e, per profilo, `entries`, `covered`,
+`fixedPlan` e `planEvidence`. La guida Markdown separata indica le impostazioni del
+piano, i canali da inserire esplicitamente e quelli già coperti dalla formula.
+Strategia e politica dei siti sopravvivono al salvataggio HTML offline; il codeplug
+base deve essere ricaricato, perché non viene incorporato nel rapporto.
+
+Riferimenti di formato:
+- [Piano e precedenza delle sorgenti](https://github.com/RadioFoundry/RadioFoundry/blob/main/core/dmr/trunk/t3_plan.h)
+- [Lookup TX/RX](https://github.com/RadioFoundry/RadioFoundry/blob/main/core/dmr/trunk/t3_plan.c)
+- [Codeplug Tier III](https://github.com/RadioFoundry/RadioFoundry/blob/main/docs/spec/dmr-trunking-codeplug.md)

@@ -422,6 +422,40 @@ def main():
                 page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
                 page.locator('#cp-merge-preview').click()
                 assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                # Every known/candidate row can fit one fixed-plan system;
+                # explicit partitions remain a separate manual switching option.
+                box=page.locator('.cp-network').first
+                for tr in box.locator('tbody tr').all():
+                    if tr.locator('.cp-channel').count() and tr.locator('.cp-channel').input_value() and tr.locator('.cp-rx').input_value():
+                        tr.locator('.cp-row-select').check()
+                page.locator('#cp-strategy-0').select_option('plan')
+                page.locator('#cp-sites-policy-0').select_option('any')
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text(),page.locator('#cp-status').inner_text()
+                plan=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions())')
+                assert len(plan['document']['radioFoundry']['systems'])==1
+                assert plan['document']['radioFoundry']['systems'][0]['settings']['sites']==[]
+                assert plan['document']['radioFoundry']['systems'][0]['settings']['planBaseHz'].endswith(' MHz')
+                assert len(plan['audit'][0]['profiles'][0]['covered'])>0
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                page.locator('#cp-strategy-0').select_option('split')
+                page.locator('#cp-preview').click()
+                split=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions())')
+                assert split['ready'],split['errors']
+                assert len(split['document']['radioFoundry']['systems'])>1
+                assert len(split['document']['zones'])==1 and len(split['document']['groupLists'])==1
+                assert 'passaggio manuale' in page.locator('#cp-status').inner_text()
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text(),page.locator('#cp-merge-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Partition_offline.html')
+                page.goto((out/'Partition_offline.html').resolve().as_uri())
+                assert page.locator('#cp-strategy-0').input_value()=='split'
+                assert page.locator('#cp-sites-policy-0').input_value()=='any'
+                page.locator('#cp-preview').click()
+                assert 'pronto' in page.locator('#cp-status').inner_text()
+                assert page.locator('#cp-merge-download').is_disabled()
                 # Cross-file RAS support must survive the UI and actual codeplug
                 # generation, while retaining both literal source references.
                 page.goto(address)

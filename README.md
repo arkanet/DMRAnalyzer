@@ -40,6 +40,24 @@ convenzionale / Tier II candidato**, separate per frequenza e CC. L’assenza di
 segnalazione trunk in una cattura non dimostra l’architettura dell’impianto; il
 programma non inventa un NET per un ripetitore convenzionale.
 
+## Reti oltre i limiti della tabella (0.9.0)
+
+Nel rapporto, **Adattamento ai limiti** propone **Automatico: piano, poi profili
+manuali**. Se un piano RX acquisito o confermato manualmente è applicabile e hai
+accettato i dati provvisori, un solo sistema può risolvere più di otto LCN tramite
+formula. I controlli restano espliciti; ogni CC, RX o TX incompatibile resta
+un’eccezione in tabella. Non vengono eliminati canali per rientrare nel limite.
+
+**Siti ammessi** resta su quelli selezionati. Puoi scegliere separatamente una
+whitelist aperta: qualsiasi sito della stessa MODEL/NET e categoria, non qualunque
+rete. Gli otto siti sono il limite della whitelist, non del numero di siti esistenti.
+
+Se il piano non basta, il programma può creare profili della stessa rete nella
+stessa zona, condividendo contatti e TGL. **Il passaggio fra profili è manuale**:
+la scansione RadioFoundry salta i canali trunk e non c’è roaming automatico fra
+sistemi. La fusione controlla gli otto slot eseguibili e conserva la base; una rete
+già presente nella base non viene estesa o sostituita implicitamente.
+
 ## Correzioni dal confronto dei log (0.8.1)
 
 Capacity Plus Site Status distingue segmenti iniziali/singoli da continuazioni:
