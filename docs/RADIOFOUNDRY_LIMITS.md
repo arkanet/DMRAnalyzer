@@ -48,3 +48,15 @@ blocca `settings_area_full` anche prima del download senza base, e ricontrolla
 lo spazio complessivo durante la fusione.
 
 [Settore impostazioni ufficiale](https://github.com/RadioFoundry/RadioFoundry/blob/a4b7d594fcb15f3c8d8ff6f99311c251f1bcf783/site/static/js/codeplug/kv.js): `KV_SIZE=0x1000`, `KV_HDR=16`.
+
+## Controlli e MOTOTRBO: verifica 0.11.0
+
+L’editor salva controlli oltre il quarto; `mode_t3.js` produce soltanto il warning
+`t3_ctrl_extra`. DMRAnalyzer non lo tratta più come errore di export/fusione.
+Il loader firmware mantiene `T3_CTRL_MAX`, distinto da `RADIO_T3_CHANS`.
+
+Il [registro ufficiale dei tipi](https://github.com/RadioFoundry/RadioFoundry/blob/a4b7d594fcb15f3c8d8ff6f99311c251f1bcf783/site/static/js/codeplug/modes.js)
+contiene Tier III, P25, NXDN e AES, senza Capacity Plus o Connect Plus.
+Capacity Max è Tier III e mantiene l’export nativo con identità MODEL/NET verificata.
+Capacity Plus e Connect Plus sono trunk nel catalogo DMRAnalyzer; il ripiego su
+canali fissi è una limitazione del target, non una riclassificazione in Tier II.

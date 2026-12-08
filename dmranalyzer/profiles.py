@@ -7,11 +7,16 @@ def make_profiles(data):
     profiles = []
     for net in data['networks']:
         tier3 = net['model'] in ('TINY','SMALL','LARGE','HUGE') and not net.get('inventory_only')
+        protocol = net.get('protocol')
+        trunk = tier3 or protocol in ('CAPACITY_PLUS', 'CONNECT_PLUS')
         rows = net.get('census', {}).get('all', [])
         profiles.append({
             'key': net['key'], 'model': net['model'], 'network_id': net['network'],
             'detected_name': net.get('name') or (f"{net['model']} NET {net['network']}" if tier3 else net['key'].replace(':', ' ')),
-            'brand': net['brand'], 'protocol': net.get('protocol'), 'verified_topology': tier3,
+            'brand': net['brand'], 'protocol': protocol,
+            'network_kind': 'inventory' if net.get('inventory_only') else 'trunk' if trunk else 'conventional',
+            'native_radiofoundry_trunk': tier3,
+            'channel_numbering': 'LPCN' if tier3 else 'LSN' if protocol == 'CAPACITY_PLUS' else 'LCN' if trunk else None, 'verified_topology': tier3,
             'sites': [{**n, 'neighbors': [e for e in net['edges'] if e['source']==n['site']],
                        'talkgroups': [r['id'] for r in rows if r['kind']=='talkgroup' and n['site'] in r['sites']],
                        'radio_ids': [r['id'] for r in rows if r['kind']=='radio' and n['site'] in r['sites']]}
@@ -30,7 +35,7 @@ def make_profiles(data):
             'warnings': net['warnings'],
         })
     return {'schema':'dmranalyzer.network-profile.v1', 'producer':__version__, 'input_sha256':data['input_sha256'],
-            'identity_scope':'MODEL + NET; il riuso della stessa identita in impianti distinti richiede verifica operatore.',
+            'identity_scope':'MODEL + NET quando acquisiti; Capacity Plus senza NET usa il gruppo di cattura. Il riuso di identita richiede verifica operatore.',
             'identifier_diagnostics': data.get('identifier_diagnostics', []),
             'contact_export_policy': {'talkgroup':'GroupCall; solo 0xFFFFFF come AllCall',
                                       'radio':'PrivateCall opzionale, mai ID proprio o membro TGL',

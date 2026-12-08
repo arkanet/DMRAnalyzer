@@ -350,8 +350,8 @@ Tutte le basi e le credenziali nei test sono sintetiche.
    dalle evidenze originali nel profilo e nel rapporto di verifica.
 3. Seleziona i soli LCN da integrare. Una riga selezionata ma incompleta blocca
    l’export; non viene omessa silenziosamente. Frequenze e LCN provvisori richiedono
-   l’opzione esplicita. Un sistema richiede almeno un controllo, massimo quattro
-   controlli programmati. La tabella completa ammette oltre otto righe nel formato,
+   l’opzione esplicita. Un sistema richiede almeno un controllo, almeno un
+   controllo programmato; tutti i controlli selezionati sono salvati. La tabella completa ammette oltre otto righe nel formato,
    con avviso separato sul caricamento firmware. Le righe duplicate dello stesso LCN devono concordare
    su ruolo, RX, TX e CC.
 4. Verifica gli identificativi: i TG diventano GroupCall; solo 16777215 diventa
@@ -451,8 +451,8 @@ Rimangono quattro controlli programmati e otto slot sistema eseguibili.
 ### Uso nel rapporto
 
 1. Seleziona e verifica siti, canali e CC. Conferma i dati provvisori quando occorre.
-2. Scegli **Adattamento ai limiti**: automatico (default UI), solo tabella,
-   tabella completa per l’editor, sistema unico con piano, oppure profili espliciti
+2. Scegli **Adattamento ai limiti**: automatico, tabella compatibile firmware,
+   tabella completa per l’editor (default), sistema unico con piano, oppure profili espliciti
    con passaggio manuale.
 3. **Siti ammessi** resta limitato alla selezione. Apri la whitelist solo quando
    vuoi ammettere altri siti della stessa identità di rete.
@@ -558,3 +558,38 @@ altre impostazioni condividono un settore di 4 KiB (4080 byte utili con header
 attuale): il limite in byte può essere raggiunto prima. La verifica del codec
 blocca `settings_area_full` anche prima del download senza base, e ricontrolla
 lo spazio complessivo durante la fusione.
+
+## Controlli completi e catalogo trunk MOTOTRBO (0.11.0)
+
+`full` è il default UI e API. Non blocca più di quattro controlli e non forza
+profili: tutte le spunte restano nella stessa rete entro i limiti di spazio.
+`explicit` conserva il percorso storico della tabella piccola; `auto`, `plan` e
+`split` sono adattamenti volontari alla RAM del firmware e possono distribuire
+quattro controlli per profilo. Il limite di quattro non è una restrizione del
+formato né della fusione, che accetta anche YAML esterni con più controlli.
+
+`runtime_controls_complete` e `runtime_compatible` distinguono la ricerca del
+firmware dalle voci salvate. Ogni `runtime_table`/`runtime_tables` indica
+`loaded_control_lcns` e `stored_only_control_lcns`: solo i primi quattro controlli
+**nelle prime otto mappature**, rispettando l’ordine del codeplug, sono caricati.
+Un quinto controllo conserva il flag ma produce un avviso, anche con meno di
+otto righe. RadioFoundry espone lo stesso limite come warning `t3_ctrl_extra`.
+La guida manuale non impone più di rimuovere controlli o inventare subnet.
+
+Le famiglie MOTOTRBO sono reti trunk nel modello, indipendentemente dal formato
+di esportazione disponibile. Il profilo server indica `network_kind`,
+`native_radiofoundry_trunk` e `channel_numbering`. `trunk_networks` nella verifica
+e `Trunk_Networks.json` (schema `dmranalyzer.trunk-catalog.v1`) contengono reti
+Tier III/Capacity Max, Capacity Plus e Connect Plus in un solo catalogo. Include
+solo i canali selezionati, con correzioni e sorgenti; siti/neighbor rimangono
+provenienza acquisita. TG e ID individuali restano distinti; solo TG nelle liste.
+Una rete Capacity Plus senza NET trasmesso resta un gruppo di cattura, non riceve
+un identificativo radio inventato. LSN e LPCN non vengono equiparati.
+
+Il target dichiara `native_trunk_supported` ed `export_mode`. Capacity Max mantiene
+il sistema Tier III nativo. Per Capacity Plus/Connect Plus il codice ufficiale
+RadioFoundry non registra un tipo nativo: il percorso RF è ancora
+`fixed_channel_fallback`, con zone, frequenze e TG/TGL. Il catalogo conserva la
+rete trunk per un adattatore futuro ma **non è apribile come sistema trunk RF**.
+Implementare l’inseguimento di queste famiglie richiede modifiche al firmware e
+al formato/codec RadioFoundry; rinominarle Tier III non lo abilita.

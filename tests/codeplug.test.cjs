@@ -100,10 +100,10 @@ test('lists split at 32 without dropping TGs',()=>{
 test('candidate maps require an explicit choice',()=>{
   const n=network();n.sites[0].channel_status='candidate';assert.equal(run(n).ready,false);assert.equal(run(n,{allowProvisional:true}).ready,true);
 });
-test('conflicting LCNs, too many controls and too many table entries are blocked',()=>{
+test('conflicts block export while complete tables preserve all controls and mappings',()=>{
   const a=network();a.sites[1].channel=a.sites[0].channel;assert.equal(run(a).ready,false);
-  const b=network();b.sites=Array.from({length:5},(_,i)=>({...b.sites[0],site:i+1,channel:10+i,freq_hz:420100000+i*12500}));assert.equal(run(b).ready,false);
-  const c=network();c.traffic_channels=Array.from({length:7},(_,i)=>({site:1,channel:100+i,freq_mhz:(421+i*.0125).toFixed(5)}));assert.equal(run(c,{allowProvisional:true}).ready,false);
+  const b=network();b.sites=Array.from({length:5},(_,i)=>({...b.sites[0],site:i+1,channel:10+i,freq_hz:420100000+i*12500}));assert.equal(run(b).ready,true);assert.equal(run(b).runtime_controls_complete,false);
+  const c=network();c.traffic_channels=Array.from({length:7},(_,i)=>({site:1,channel:100+i,freq_mhz:(421+i*.0125).toFixed(5)}));assert.equal(run(c,{allowProvisional:true}).ready,true);assert.equal(run(c,{allowProvisional:true}).runtime_table_complete,false);
 });
 test('missing CC blocks the export until explicitly provided',()=>{
   const n=network();n.sites[0].cc=null;assert.equal(run(n).ready,false);
@@ -319,4 +319,26 @@ test('received frequency with candidate LCN requires review before trunk export'
  const choice={key:n.key,channelEdits:[{id,enabled:true}]};
  assert.equal(CP.assemble({networks:[n]},[choice],{}).ready,false);
  assert.equal(CP.assemble({networks:[n]},[choice],{allowProvisional:true}).ready,true);
+});
+
+test('MOTOTRBO trunk catalogue keeps edited roles, per-site numbering, TG/TGL and target limits',()=>{
+ const a=cap(),b=cap('CONNECT_PLUS:12');a.network_id=null;b.model=b.protocol='CONNECT_PLUS';b.network_id=12;
+ a.sites[0].channel=4;b.sites[0].channel=8;
+ const c=network();c.protocol='CAPACITY_MAX';c.brand='MOTOTRBO Capacity Max';
+ const before=structuredClone([a,b,c]);
+ const r=CP.assemble({networks:[a,b,c]},[{key:a.key,name:'CAP rest',channelEdits:[{id:'master:1',enabled:true,channel:7,txHz:410100000}]},{key:b.key},{key:c.key}],{privateContacts:true});
+ assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.trunk_networks.length,3);
+ const [ca,co,cm]=r.trunk_networks;
+ assert.equal(ca.protocol,'CAPACITY_PLUS');assert.equal(ca.numbering,'LSN');assert.equal(ca.name,'CAP rest');
+ assert.equal(ca.identity_scope,'capture_group');assert.equal(ca.entries[0].channel,7);assert.equal(ca.entries[0].role,'rest');assert.equal(ca.entries[0].tx_hz,410100000);
+ assert.equal(co.protocol,'CONNECT_PLUS');assert.equal(co.numbering,'LCN');assert.equal(co.entries[0].role,'control');assert.equal(co.identity_scope,'observed_network');
+ assert.equal(cm.protocol,'CAPACITY_MAX');assert.equal(cm.numbering,'LPCN');assert.equal(cm.target.native_trunk_supported,true);
+ assert.equal(ca.target.native_trunk_supported,false);assert.equal(co.target.native_trunk_supported,false);
+ assert.equal(r.document.radioFoundry.systems.length,1);assert.equal(ca.target.export_mode,'fixed_channel_fallback');
+ assert.ok(ca.talkgroup_lists.every(l=>l.talkgroups.every(id=>ca.talkgroups.some(t=>t.id===id))));
+ assert.ok(!ca.talkgroup_lists.some(l=>l.talkgroups.includes(1001)));assert.equal(ca.contacts[0].id,40);
+ assert.deepEqual([a,b,c],before);assert.match(CP.instructions(r),/Trunk_Networks.json/);
+ const changed=CP.assemble({networks:[a]},[{key:a.key,channelEdits:[{id:'master:1',enabled:true,control:false}]}]);
+ assert.equal(changed.trunk_networks[0].entries[0].role,'traffic');assert.equal(changed.audit[0].corrections[0].selected.control,false);
+ const tier2=cap();tier2.protocol=tier2.model='TIER_II';tier2.key='TIER_II:TEST';assert.equal(run(tier2).trunk_networks.length,0);
 });

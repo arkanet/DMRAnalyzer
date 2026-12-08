@@ -182,8 +182,8 @@ test('256 stored entries is a global format capacity, independent of eight runti
  const bad=structuredClone(exact.document);bad.radioFoundry.systems[0].entries.push({...bad.radioFoundry.systems[0].entries[0],chan:257});
  assert.throws(()=>Merge.loadBase('overflow.yaml',new TextEncoder().encode(CP.yaml(bad))),/256 voci/);
 });
-test('full table mode does not bypass control, site, color-code or TX validation',()=>{
- const manyControls=run(fixture(12,5),{systemStrategy:'full'});assert.equal(manyControls.ready,false);assert.match(manyControls.errors.join(' '),/4 controlli/);
+test('full table keeps additional controls while retaining site, CC and TX validation',()=>{
+ const manyControls=run(fixture(12,5),{systemStrategy:'full'});assert.equal(manyControls.ready,true);assert.equal(manyControls.runtime_controls_complete,false);assert.equal(manyControls.document.radioFoundry.systems[0].entries.filter(e=>e.control).length,5);
  const n=fixture(12,1),first=n.sites[0];n.sites=Array.from({length:9},(_,i)=>({...first,site:i+1}));
  assert.equal(run(n,{systemStrategy:'full'}).ready,false);assert.equal(run(n,{systemStrategy:'full',sitePolicy:'any'}).ready,true);
  for(const edit of [{txHz:null},{colorCode:16}])assert.equal(run(fixture(),{systemStrategy:'full',channelEdits:[{id:'master:1',enabled:true,...edit}]}).ready,false);
@@ -211,4 +211,25 @@ test('call preferences and every fixed-plan field are explicit and survive the o
  assert.equal(run(noPlan,{systemStrategy:'full',planNoLearn:true}).ready,false);
  for(const calls of [null,[],{allCalls:'true'},{unexpected:true}])assert.equal(run(fixture(),{calls}).ready,false);
  assert.equal(run(fixture(),{planNoLearn:'true'}).ready,false);
+});
+
+test('more than four control flags survive native BIN/YAML without forced partitions',async()=>{
+ for(const count of [5,8,12]){
+  const n=fixture(count,count),r=run(n,{sitePolicy:'any'});assert.equal(r.ready,true,r.errors.join('\n'));
+  assert.equal(r.audit[0].system_strategy,'full');assert.equal(r.document.radioFoundry.systems.length,1);
+  assert.equal(r.runtime_controls_complete,false);assert.equal(r.runtime_compatible,false);
+  const p=r.audit[0].profiles[0];assert.equal(p.runtime_table.loaded_control_lcns.length,4);
+  assert.equal(p.runtime_table.stored_only_control_lcns.length,count-4);assert.match(CP.instructions(r),/Controlli salvati oltre/);
+  const immutable=JSON.stringify(r);CP.instructions(r);assert.equal(JSON.stringify(r),immutable);
+  Merge.verifyAddition(r.yaml);
+  if(count<=8){const planned=run(n,{sitePolicy:'any',systemStrategy:'plan'});assert.equal(planned.ready,true,planned.errors.join(' '));assert.equal(planned.document.radioFoundry.systems[0].entries.filter(e=>e.control).length,count);}
+  for(const format of ['bin','yaml']){
+   const base=Merge.loadBase('base.'+format,format==='bin'?RF.encode(await model(baseYaml())).bytes:new TextEncoder().encode(baseYaml()));
+   const merged=Merge.merge(base,r.yaml),m=format==='bin'?RF.decode(Image.from(merged.bytes)):await model(merged.text);
+   assert.equal(m.systems.length,1);assert.equal(m.systems[0].entries.filter(e=>e.control).length,count);
+   assert.equal(merged.audit.runtime_controls_complete,false);assert.equal(merged.audit.runtime_compatible,false);
+   assert.equal(merged.audit.runtime_tables[0].stored_only_control_lcns.length,count-4);
+   assert.ok(RF.validate(m).some(p=>p.code==='t3_ctrl_extra'&&p.level==='warning'));
+  }
+ }
 });

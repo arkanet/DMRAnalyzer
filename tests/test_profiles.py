@@ -29,3 +29,16 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(n['voice_encryption_key_ids'][0]['algorithm'],'DMRA AES256')
             self.assertIsNone(n['registration']['authentication_key_K'])
             self.assertFalse(n['verified_topology'])
+
+    def test_motorola_families_are_trunk_networks_with_distinct_target_capabilities(self):
+        from dmranalyzer.demo import make_motorola_demo
+        with tempfile.TemporaryDirectory() as root:
+            p=pathlib.Path(root)/'motorola.zip';p.write_bytes(make_motorola_demo())
+            nets={n['protocol']:n for n in make_profiles(analyze(p))['networks']}
+            self.assertEqual(len(nets),3)
+            self.assertTrue(all(n['network_kind']=='trunk' for n in nets.values()))
+            self.assertTrue(nets['CAPACITY_MAX']['native_radiofoundry_trunk'])
+            self.assertFalse(nets['CAPACITY_PLUS']['native_radiofoundry_trunk'])
+            self.assertFalse(nets['CONNECT_PLUS']['native_radiofoundry_trunk'])
+            self.assertEqual(nets['CAPACITY_PLUS']['channel_numbering'],'LSN')
+            self.assertEqual(nets['CONNECT_PLUS']['channel_numbering'],'LCN')

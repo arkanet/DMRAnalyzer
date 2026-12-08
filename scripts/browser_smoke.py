@@ -324,12 +324,22 @@ def main():
                 selection=json.loads((out/'Capacity_Plus_Manual.json').read_text())['selection'][0]
                 assert any(r['enabled'] and r['channel']==8 and r['rxHz']==462237500 for r in selection['channelEdits'])
                 assert 'par' not in selection and 'category' not in selection
+                assert cap_box.locator('.cp-role').count()>0
+                with page.expect_download() as downloaded:page.locator('#cp-trunk-catalog').click()
+                downloaded.value.save_as(out/'Trunk_Networks.json')
+                trunk=json.loads((out/'Trunk_Networks.json').read_text())['networks'][0]
+                assert trunk['protocol']=='CAPACITY_PLUS' and trunk['numbering']=='LSN'
+                assert not trunk['target']['native_trunk_supported']
+                assert any(e['channel']==7 and e['role']=='rest' for e in trunk['entries'])
+                assert any(e['channel']==8 and e['rx_hz']==462237500 for e in trunk['entries'])
+
                 with page.expect_download() as downloaded:page.locator('#cp-bundle').click()
                 downloaded.value.save_as(out/'Capacity_Plus_Profiles.zip')
                 with zipfile.ZipFile(out/'Capacity_Plus_Profiles.zip') as archive:
                     assert 'RadioFoundry_RX.yaml' in archive.namelist()
                     assert 'DMR convenzionale RX' in archive.read('LEGGIMI.txt').decode()
                     assert json.loads(archive.read('Verifica.json'))['audit'][0]['mode']=='conventional'
+                    assert json.loads(archive.read('Trunk_Networks.json'))['networks'][0]['protocol']=='CAPACITY_PLUS'
                     assert json.loads(archive.read('Network_Profile.json'))['selection'][0]==selection
                 # Tier III and conventional fallback can share a codeplug while
                 # remaining separate network scopes.
@@ -442,12 +452,22 @@ def main():
                 # Complete native-editor tables keep >8 LCN in one system,
                 # while the runtime warning and all call/plan fields stay explicit.
                 page.locator('#cp-strategy-0').select_option('full')
+                changed_roles=[]
+                for tr in box.locator('tbody tr').all():
+                    roles=tr.locator('.cp-role')
+                    if roles.count() and roles.input_value()=='traffic' and tr.locator('.cp-row-select').is_checked():
+                        changed_roles.append(roles.get_attribute('id'));roles.select_option('control')
+                        if len(changed_roles)==2:break
+                assert len(changed_roles)==2
+
                 page.locator('#cp-call-emergencyAny-0').uncheck()
                 page.locator('#cp-plan-no-learn-0').check()
                 page.locator('#cp-preview').click()
                 assert 'valido per editor' in page.locator('#cp-status').inner_text()
                 full=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions())')
                 assert full['ready'] and not full['runtime_table_complete']
+                assert not full['runtime_controls_complete']
+                assert len([e for e in full['document']['radioFoundry']['systems'][0]['entries'] if e['control']])>4
                 assert len(full['document']['radioFoundry']['systems'])==1
                 fs=full['document']['radioFoundry']['systems'][0]
                 assert len(fs['entries'])>8 and fs['settings']['planNoLearn']
@@ -467,6 +487,7 @@ def main():
                 # Reload the base: offline reports deliberately do not embed it.
                 page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
                 page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                for role_id in changed_roles:page.locator('#'+role_id).select_option('traffic')
                 page.locator('#cp-plan-no-learn-0').uncheck()
                 page.locator('#cp-strategy-0').select_option('split')
                 page.locator('#cp-preview').click()

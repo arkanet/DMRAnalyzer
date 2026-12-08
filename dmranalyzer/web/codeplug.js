@@ -1,7 +1,7 @@
 /* Independent RadioFoundry YAML adapter. Profiles stay vendor neutral. */
 'use strict';
 globalThis.DMRCodeplug=(()=>{
-  const LIMITS={systems:8,controls:4,runtimeTableChannels:8,storedSystemEntries:256,sites:8,contacts:1024,groupLists:76,groupMembers:32,channels:1024,zones:68,zoneChannels:80};
+  const LIMITS={systems:8,runtimeControls:4,runtimeTableChannels:8,storedSystemEntries:256,sites:8,contacts:1024,groupLists:76,groupMembers:32,channels:1024,zones:68,zoneChannels:80};
   const MODELS=['TINY','SMALL','LARGE','HUGE'];
   const hz=text=>{const n=Number(text)*1e6;return Number.isFinite(n)&&n>0?Math.round(n):null;};
   const freq=n=>(n/1e6).toFixed(5)+' MHz';
@@ -62,7 +62,7 @@ globalThis.DMRCodeplug=(()=>{
     else if(protocol==='INVENTORY')reason='Inventario senza topologia Tier III verificata: esportazione RadioFoundry Tier III non disponibile. Il profilo JSON resta esportabile.';
     else if(!tier3)reason='Protocollo '+protocol+' non supportato dall’esportatore RadioFoundry Tier III. Il profilo JSON resta esportabile.';
     else if(!supported)reason='Identità o topologia Tier III non verificata: completa l’analisi dei messaggi prima dell’export RadioFoundry. Il profilo JSON resta esportabile.';
-    return {protocol,tier3,supported,mode,reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
+    return {protocol,tier3,supported,mode,trunk:tier3||['CAPACITY_PLUS','CONNECT_PLUS'].includes(protocol)||['CAPACITY_PLUS','CONNECT_PLUS'].includes(p.model),nativeTrunk:tier3&&supported,numbering:family==='Capacity Plus'?'LSN':tier3?'LPCN':'LCN',reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
   }
   function selectionRows(p,choice,wanted,localErrors){
     const manualRows=choice.manualRows||[];
@@ -93,12 +93,12 @@ globalThis.DMRCodeplug=(()=>{
   const PLAN_STEPS=[5000,6250,10000,12500,15000,20000,25000,30000];
   const partitionName=(value,index)=>{const suffix=' P'+index;let head=name(value);while(new TextEncoder().encode(head+suffix).length>16)head=Array.from(head).slice(0,-1).join('');return head+suffix;};
   function tier3Layout(p,choice,entries,sites,options){
-    const strategy=choice.systemStrategy??'explicit',policy=choice.sitePolicy??'selected';
+    const strategy=choice.systemStrategy??'full',policy=choice.sitePolicy??'selected';
     const errors=[],warnings=[],siteIds=sites.map(s=>s.site);
     if(!['explicit','auto','plan','split','full'].includes(strategy))errors.push('Strategia di sistema non valida.');
     if(!['selected','any'].includes(policy))errors.push('Politica siti non valida.');
-    const fits=part=>part.entries.length<=LIMITS.runtimeTableChannels&&part.entries.filter(e=>e.control).length<=LIMITS.controls
-      &&part.entries.some(e=>e.control)&&(policy==='any'||part.sites.length<=LIMITS.sites);
+    const fitsTable=part=>part.entries.length<=LIMITS.runtimeTableChannels&&part.entries.some(e=>e.control)&&(policy==='any'||part.sites.length<=LIMITS.sites);
+    const fits=part=>fitsTable(part)&&part.entries.filter(e=>e.control).length<=LIMITS.runtimeControls;
     const original={entries,sites:siteIds,covered:[],fixedPlan:null};
     if(policy==='any')warnings.push('Whitelist aperta: il sistema può usare qualsiasi sito della stessa MODEL/NET e categoria, non soltanto quelli selezionati.');
     let planned=null,reason='';
@@ -137,7 +137,7 @@ globalThis.DMRCodeplug=(()=>{
         else if(reason)warnings.push('Piano fisso assente: '+reason);
         return {profiles:[original],errors,warnings,strategy:strategy==='full'?'full':'explicit',sitePolicy:policy};
       }
-      if(planned&&fits(planned))return {profiles:[planned],errors,warnings:[...warnings,
+      if(planned&&(fits(planned)||strategy==='plan'&&fitsTable(planned)))return {profiles:[planned],errors,warnings:[...warnings,
         'Piano fisso RX/TX applicato: '+planned.covered.length+' LCN coperti dalla formula; '+planned.entries.length+' voci esplicite. Controlli ed eccezioni restano in tabella. I grant su altri LCN possono essere risolti dalla stessa formula.',
         'Il piano non rende ricevute le frequenze previste. Con TX=RX lo split zero è solo un segnaposto RX-only.'],strategy:'plan',sitePolicy:policy};
       if(strategy==='plan')return {profiles:[original],errors:[...errors,reason||'Nessun controllo valido per il piano.'],warnings,strategy,sitePolicy:policy};
@@ -169,8 +169,8 @@ globalThis.DMRCodeplug=(()=>{
         controls=[{...borrowed,sites:[sourceSite]}];
         warnings.push('Site '+site+': controllo proprio non determinato; il profilo usa un controllo selezionato di un altro sito della stessa rete. Questo non conferma il controllo né la raggiungibilità del Site '+site+'.');
       }
-      for(let c=0;c<controls.length;c+=LIMITS.controls){
-        const refs=controls.slice(c,c+LIMITS.controls),room=LIMITS.runtimeTableChannels-refs.length;
+      for(let c=0;c<controls.length;c+=LIMITS.runtimeControls){
+        const refs=controls.slice(c,c+LIMITS.runtimeControls),room=LIMITS.runtimeTableChannels-refs.length;
         for(let t=0;t<Math.max(1,traffic.length);t+=room){
           const chunk=[...refs,...traffic.slice(t,t+room)],block={entries:chunk,sites:[...new Set([site,...refs.flatMap(e=>e.sites)])],covered:[],fixedPlan:null};
           const last=profiles[profiles.length-1],joined=last?combine(last,block):block;
@@ -219,9 +219,9 @@ globalThis.DMRCodeplug=(()=>{
       if(Object.hasOwn(edits.get(row.id)||{},'colorCode'))resolved={cc:row.colorCode,source:row.control?'manual_master':'manual_lcn'};
       if(!validCC(resolved.cc)){errors.push('Color Code mancante o non valido: '+origin+'. Usa 0–15.');continue;}
       const carrierKey=row.site+':'+row.rxHz+':'+row.txHz+':'+resolved.cc;
-      if(!carriers.has(carrierKey))carriers.set(carrierKey,{site:row.site,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,cc:resolved.cc,slots:new Set(),origins:[],color_code_sources:[]});
-      const carrier=carriers.get(carrierKey);slots.forEach(n=>carrier.slots.add(n));carrier.origins.push(row.id);carrier.color_code_sources.push({row_id:row.id,...resolved});
-      if(row.manual||row.txSource==='manual'||Object.hasOwn(edits.get(row.id)||{},'colorCode')||Object.hasOwn(edits.get(row.id)||{},'slots'))corrections.push({row_id:row.id,original:row.original,selected:{channel:row.channel,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,colorCode:resolved.cc,slots},source:'manual'});
+      if(!carriers.has(carrierKey))carriers.set(carrierKey,{site:row.site,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,cc:resolved.cc,slots:new Set(),origins:[],mappings:[],color_code_sources:[]});
+      const carrier=carriers.get(carrierKey);slots.forEach(n=>carrier.slots.add(n));carrier.origins.push(row.id);carrier.mappings.push({row_id:row.id,site:row.site,channel:row.channel,role:row.control?((p.protocol||p.model)==='CAPACITY_PLUS'?'rest':'control'):'traffic',rx_hz:row.rxHz,tx_hz:row.txHz,cc:resolved.cc,slots:[...slots],source:row.original});carrier.color_code_sources.push({row_id:row.id,...resolved});
+      if(row.manual||row.control!==row.original.control||row.txSource==='manual'||Object.hasOwn(edits.get(row.id)||{},'colorCode')||Object.hasOwn(edits.get(row.id)||{},'slots'))corrections.push({row_id:row.id,original:row.original,selected:{channel:row.channel,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,colorCode:resolved.cc,control:row.control,slots},source:'manual'});
     }
     if(!carriers.size)errors.push('Nessuna portante RX completa e selezionata.');
     // Encode the whole network key in IDs: file-local Capacity Plus groups and
@@ -253,7 +253,26 @@ globalThis.DMRCodeplug=(()=>{
     }
     for(let i=0;i<channels.length;i+=LIMITS.zoneChannels)doc.zones.push({id:ns+'_zone'+i,name:name(Array.from(networkName(p,choice)).slice(0,12).join('')+' '+(i/LIMITS.zoneChannels+1)),A:channels.slice(i,i+LIMITS.zoneChannels).map(c=>c.id),B:[]});
     warnings.push('Export DMR convenzionale RX: nessun inseguimento trunking, registrazione o roaming '+(p.protocol||p.model)+'. Ogni slot selezionato genera un canale; TX=RX è un segnaposto con RX-only.');
-    return {network:p.key,interpolation:choice.interpolation||null,name:networkName(p,choice),detected_name:detectedName(p),identifiers,mode:'conventional',sites:[...wanted],carriers:[...carriers.values()].map(c=>({...c,slots:[...c.slots].sort()})),channels,corrections,omitted,talkgroups:tg.length,zones:Math.ceil(channels.length/LIMITS.zoneChannels),contacts:tg.length+radios.length,group_lists:refs.length>1?groups.length:0,errors,warnings};
+    return {network:p.key,interpolation:choice.interpolation||null,name:networkName(p,choice),detected_name:detectedName(p),identifiers,mode:'conventional',network_kind:targetSupport(p).trunk?'trunk':'conventional',protocol:targetSupport(p).protocol,sites:[...wanted],carriers:[...carriers.values()].map(c=>({...c,slots:[...c.slots].sort()})),channels,corrections,omitted,talkgroups:tg.length,zones:Math.ceil(channels.length/LIMITS.zoneChannels),contacts:tg.length+radios.length,group_lists:refs.length>1?groups.length:0,errors,warnings};
+  }
+  // One portable trunk model for all vendors. Target capability is separate
+  // from protocol identity: a conventional RF fallback never changes a network to Tier II.
+  function trunkCatalog(profile,selections,audit,options){
+    return audit.filter(a=>targetSupport(profile.networks.find(p=>p.key===a.network)).trunk).map(a=>{
+      const p=profile.networks.find(p=>p.key===a.network),choice=selections.find(c=>c.key===p.key),support=targetSupport(p);
+      const sites=new Set(a.sites||[]),tg=a.identifiers?.tg||[];
+      return {key:p.key,name:a.name,detected_name:a.detected_name,protocol:support.protocol,brand:p.brand,
+        model:MODELS.includes(p.model)?p.model:null,network_id:p.network_id??null,
+        identity_scope:p.network_id==null?'capture_group':'observed_network',numbering:support.numbering,
+        sites:p.sites.filter(s=>sites.has(s.site)),
+        entries:a.mode==='tier3'?(a.entries||[]).map(e=>({channel:e.channel,role:e.control?'control':'traffic',sites:e.sites,rx_hz:e.rx,tx_hz:e.tx,cc:e.cc,tx_source:e.tx_source,origins:e.origins})):(a.carriers||[]).flatMap(c=>c.mappings),
+        talkgroups:tg,contacts:a.identifiers?.radios||[],
+        talkgroup_lists:Array.from({length:Math.ceil(tg.length/32)},(_,i)=>({name:a.name+' TG '+(i+1),talkgroups:tg.slice(i*32,(i+1)*32).map(r=>r.id)})),
+        frequency_plan:p.frequency_plan??null,interpolation:choice.interpolation??null,
+        receive_options:a.calls||{allCalls:true,emergencyAny:true,followAll:options.monitor!==false,privateCalls:true,...choice.calls},
+        target:{name:'RadioFoundry',native_trunk_supported:support.nativeTrunk,export_mode:support.nativeTrunk?'tier3':support.supported?'fixed_channel_fallback':'unsupported',reason:support.reason},
+        errors:a.errors||[]};
+    });
   }
   function assemble(profile,selections,options={}){
     const errors=[],warnings=[],audit=[],unsupported=[];
@@ -363,9 +382,12 @@ globalThis.DMRCodeplug=(()=>{
       if(choice.planNoLearn===true&&layout.profiles.some(part=>!part.fixedPlan))localErrors.push('Non imparare i canali richiede un piano fisso valido e accettato.');
       localErrors.push(...layout.errors);localWarnings.push(...layout.warnings);
       for(const part of layout.profiles){
-        if(part.entries.filter(e=>e.control).length>LIMITS.controls)localErrors.push('Massimo 4 controlli per sistema RadioFoundry.');
         if(part.entries.length>LIMITS.runtimeTableChannels&&layout.strategy!=='full')localErrors.push('Il firmware corrente carica 8 mappature esplicite. Usa il piano, i profili oppure la tabella completa per l’editor.');
         part.runtime_table={limit:LIMITS.runtimeTableChannels,loaded_lcns:part.entries.slice(0,LIMITS.runtimeTableChannels).map(e=>e.channel),stored_only_lcns:part.entries.slice(LIMITS.runtimeTableChannels).map(e=>e.channel)};
+        const loadedControls=part.entries.slice(0,LIMITS.runtimeTableChannels).filter(e=>e.control).slice(0,LIMITS.runtimeControls);
+        part.runtime_table.loaded_control_lcns=loadedControls.map(e=>e.channel);
+        part.runtime_table.stored_only_control_lcns=part.entries.filter(e=>e.control&&!loadedControls.includes(e)).map(e=>e.channel);
+        if(part.runtime_table.stored_only_control_lcns.length)localWarnings.push('Tutti i controlli sono salvati. Il firmware corrente cerca solo i primi 4 controlli nelle prime 8 mappature; controlli oltre la ricerca programmata: '+part.runtime_table.stored_only_control_lcns.join(', ')+'. Nessuna suddivisione obbligatoria.');
         if(part.runtime_table.stored_only_lcns.length)localWarnings.push('Tabella completa salvata: '+part.entries.length+' LCN nello stesso sistema. Il firmware corrente carica solo le prime 8 mappature esplicite; LCN solo memorizzati oltre la tabella: '+part.runtime_table.stored_only_lcns.join(', ')+'. Per seguirli servono un piano, apprendimento via radio o firmware con tabella estesa.');
         if(layout.sitePolicy!=='any'&&part.sites.length>LIMITS.sites)localErrors.push('La whitelist RadioFoundry ammette al massimo 8 siti; scegli whitelist aperta o suddivisione in profili.');
         if(!part.entries.some(e=>e.control))localErrors.push('Profilo senza controllo valido.');
@@ -417,10 +439,11 @@ globalThis.DMRCodeplug=(()=>{
     }
     const storedEntries=doc.radioFoundry.systems.reduce((n,s)=>n+s.entries.length,0);
     if(storedEntries>LIMITS.storedSystemEntries)errors.push('Il formato RadioFoundry ammette 256 voci di sistema complessive nel codeplug, non 8 LCN per rete.');
+    const runtimeControlsComplete=audit.every(a=>(a.profiles||[]).every(p=>!p.runtime_table.stored_only_control_lcns.length));
     const runtimeTableComplete=audit.every(a=>(a.profiles||[]).every(p=>!p.runtime_table.stored_only_lcns.length));
     if(doc.radioFoundry.systems.length>LIMITS.systems)errors.push('RadioFoundry esegue al massimo 8 sistemi Tier III.');
     for(const [key,limit,label] of [['contacts',LIMITS.contacts,'contatti'],['groupLists',LIMITS.groupLists,'liste TG'],['channels',LIMITS.channels,'canali'],['zones',LIMITS.zones,'zone']])if(doc[key].length>limit)errors.push('Limite RadioFoundry '+label+': '+doc[key].length+' > '+limit+'. Nessun troncamento automatico.');
-    return {ready:!errors.length,runtime_table_complete:runtimeTableComplete,errors,warnings,audit,unsupported,merge_options:{allowSystemPartitions:audit.some(a=>(a.profiles||[]).length>1)},document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
+    return {ready:!errors.length,runtime_table_complete:runtimeTableComplete,runtime_controls_complete:runtimeControlsComplete,runtime_compatible:runtimeTableComplete&&runtimeControlsComplete,trunk_networks:trunkCatalog(profile,selections,audit,options),errors,warnings,audit,unsupported,merge_options:{allowSystemPartitions:audit.some(a=>(a.profiles||[]).length>1)},document:errors.length?null:doc,yaml:errors.length?null:'# DMRAnalyzer · RadioFoundry · SOLO ASCOLTO\n'+yaml(doc)+'\n'};
   }
   function instructions(result){
     if(!result.ready)throw Error('Completa e verifica la selezione prima di generare le istruzioni.');
@@ -445,8 +468,9 @@ globalThis.DMRCodeplug=(()=>{
               '- I seguenti '+part.covered.length+' LCN sono risolti dal piano: **'+part.covered.map(e=>e.channel).join(', ')+'**. Non aggiungerli di nuovo alla tabella esplicita.','');
           }
           if(!part.fixedPlan)lines.push('Piano fisso **assente**: lascia vuota la frequenza TX iniziale. Primo LCN, spaziatura, split, verso e blocco apprendimento sono esportati esplicitamente come valori inattivi (0, 0, 0 MHz, No, No). Non inventare un piano dai soli numeri LCN.','');
+          if(part.runtime_table.stored_only_control_lcns.length)lines.push('**Controlli salvati oltre la ricerca firmware**: '+part.runtime_table.stored_only_control_lcns.join(', ')+'. Il codeplug conserva tutte le spunte; il firmware corrente programma solo i primi quattro controlli nelle prime otto mappature.','');
           if(part.runtime_table.stored_only_lcns.length)lines.push('**Tabella completa per il formato editor**: tutte le voci seguenti sono salvate. Il firmware corrente carica solo le prime 8 mappature esplicite; i LCN '+part.runtime_table.stored_only_lcns.join(', ')+' restano memorizzati oltre tale tabella. Non sono automaticamente seguiti senza piano, apprendimento o firmware esteso.','');
-          lines.push('Tabella esplicita: controllo = casella spuntata; traffico = casella vuota. Massimo 4 controlli programmati. Il formato ammette 256 voci di sistema complessive; il firmware corrente ne carica 8 per sistema. Usa gli LCN senza raddoppiarli per gli slot.','',
+          lines.push('Tabella esplicita: controllo = casella spuntata; traffico = casella vuota. Tutti i controlli selezionati sono salvati; il firmware corrente ne cerca quattro. Il formato ammette 256 voci di sistema complessive; il firmware corrente ne carica 8 per sistema. Usa gli LCN senza raddoppiarli per gli slot.','',
             '| LCN | Controllo | RX MHz | TX MHz | CC | Origine TX |','| --- | --- | --- | --- | --- | --- |');
           part.entries.forEach(e=>lines.push('| '+[e.channel,e.control?'Sì':'No',(e.rx/1e6).toFixed(5),(e.tx/1e6).toFixed(5),e.cc,e.tx_source==='manual'?'Manuale':'Segnaposto RX'].join(' | ')+' |'));
           if(part.covered.length){
@@ -456,6 +480,7 @@ globalThis.DMRCodeplug=(()=>{
           lines.push('');
         }
       }else{
+        if(a.network_kind==='trunk')lines.push('Rete **trunk '+md(a.protocol)+'**, conservata in Trunk_Networks.json con siti, ruoli e numerazione originale. RadioFoundry non dispone di questo tipo trunk nativo: il seguente import è un ripiego a frequenze fisse, non una conversione in Tier III.','');
         lines.push('Crea canali **DMR convenzionali RX-only**, senza sistema Tier III. Nessun inseguimento trunking per questa famiglia.','',
           '| Sito | RX MHz | TX MHz | CC | Slot |','| --- | --- | --- | --- | --- |');
         a.carriers.forEach(c=>lines.push('| '+[c.site,(c.rxHz/1e6).toFixed(5),(c.txHz/1e6).toFixed(5),c.cc,c.slots.join(', ')].join(' | ')+' |'));
