@@ -40,7 +40,34 @@ convenzionale / Tier II candidato**, separate per frequenza e CC. L’assenza di
 segnalazione trunk in una cattura non dimostra l’architettura dell’impianto; il
 programma non inventa un NET per un ripetitore convenzionale.
 
-## Reti oltre i limiti della tabella (0.9.0)
+## Tabella completa, whitelist e firmware (0.10.0)
+
+**Tutti gli LCN in un unico sistema (formato editor)** salva tutte le mappature
+selezionate senza dividerle dopo l’ottava. Il limite del formato è **256 voci di
+sistema complessive nel codeplug**, inclusa la base caricata, non otto LCN per rete.
+BIN, YAML e fusione conservano le voci: il controllo impedisce il troncamento oltre
+la capacità effettiva del formato.
+
+Restano due limiti diversi nel firmware RadioFoundry attuale: otto mappature
+esplicite caricate per sistema e quattro controlli programmati. L’editor può
+quindi salvare più voci di quelle caricate nella tabella della radio. Il rapporto
+e `Fusione.json` elencano gli LCN oltre tale tabella e mostrano **valido per editor**,
+senza promettere l’inseguimento radio di tutte le voci. Piano fisso e canali appresi
+possono risolvere altri LCN. [Verifica nei sorgenti ufficiali](docs/RADIOFOUNDRY_LIMITS.md).
+
+Le preferenze di ricezione **All Call, emergenze, tutti i gruppi, chiamate private**
+sono sempre esportate esplicitamente; il default le abilita tutte, come nel pannello
+RadioFoundry. Le prime, seconde e quarte hanno caselle per rete; tutti i gruppi usa
+la casella generale. Non aggiungono TG o contatti mai osservati.
+
+Tutti i campi del piano fisso sono presenti nell’export: base TX, primo LCN, passo,
+split, verso TX/RX e blocco apprendimento. Un piano disponibile e accettato è incluso
+anche con tabella completa; in assenza di piano i campi sono inattivi, senza inventare
+una formula. **Non imparare i canali dal controllo** è modificabile e richiede un
+piano valido. La verifica e la guida Markdown mostrano i valori effettivi.
+
+## Piano e profili compatibili con il firmware
+
 
 Nel rapporto, **Adattamento ai limiti** propone **Automatico: piano, poi profili
 manuali**. Se un piano RX acquisito o confermato manualmente è applicabile e hai
@@ -312,3 +339,9 @@ trasformati in Tier III per l'export RadioFoundry.
 La patch 0.4.3 distingue i limiti del protocollo dai dati mancanti: PAR/categoria
 solo per Tier III, compatibilità visibile prima dell'export e ZIP dei profili
 con diagnostica esplicita quando il YAML RadioFoundry non è disponibile.
+
+Le 256 voci sono un massimo nominale di chiavi. Sistemi, LCN, tag dei canali e
+altre impostazioni condividono un settore di 4 KiB (4080 byte utili con header
+attuale): il limite in byte può essere raggiunto prima. La verifica del codec
+blocca `settings_area_full` anche prima del download senza base, e ricontrolla
+lo spazio complessivo durante la fusione.

@@ -2,7 +2,7 @@
 import {CodeplugImage,TFTP_SIZE} from '@radiofoundry/codeplug/image.js';
 import {classify} from '@radiofoundry/codeplug/detect.js';
 import {decode,encode,empty,validate,numberAll} from '@radiofoundry/codeplug/model.js';
-import {identityKey} from '@radiofoundry/codeplug/channelmodes.js';
+import {identityKey,MODE_LIMITS} from '@radiofoundry/codeplug/channelmodes.js';
 import {importQdmr} from '@radiofoundry/codeplug/qdmr.js';
 import {parse,stringify,Tag} from '@radiofoundry/codeplug/yaml.js';
 import {zip} from '@radiofoundry/flasher/zip.js';
@@ -23,6 +23,7 @@ function readYaml(source){
   checkDocument(doc);
   const model=empty(),result=importQdmr(model,source);
   const errors=validate(model).filter(p=>p.level==='error');
+  if(errors.some(p=>p.code==='settings_area_full'))fail('Area impostazioni RadioFoundry piena (settings_area_full): le voci condividono 4 KiB; 256 è il massimo nominale, non lo spazio garantito.');
   if(errors.length)fail('Codeplug YAML non valido: '+errors.map(p=>p.table+'/'+p.field+': '+p.code).join('; '));
   return {doc,model,notes:result.notes};
 }
@@ -42,6 +43,9 @@ function definitions(doc){
 }
 function checkDocument(doc){
   const defs=definitions(doc),ids=new Map();
+  const systems=doc.radioFoundry?.systems||[];
+  if(systems.some(s=>!Array.isArray(s.entries??[])))fail('Tabella delle voci di sistema non valida.');
+  if(systems.reduce((n,s)=>n+(s.entries||[]).length,0)>MODE_LIMITS.entries)fail('Il formato RadioFoundry ammette 256 voci di sistema complessive nel codeplug.');
   for(const {key,value} of defs){
     const id=text(value.id);if(!id)fail('Record senza ID nella tabella '+key);
     if(ids.has(id))fail('ID YAML duplicato: '+id);ids.set(id,key);
@@ -66,7 +70,7 @@ function checkDocument(doc){
     if(key==='positioning')ref(v.revert,'channels','revert');
     if(key==='systems'){
       ref(v.fallback,'channels','system.fallback');
-      if(v.type==='T3'&&((v.entries||[]).length>8||(v.entries||[]).filter(e=>e.control).length>4||(v.settings?.sites||[]).length>8))fail('Sistema Tier III oltre i limiti di canali, controlli o siti.');
+      if(v.type==='T3'&&((v.entries||[]).filter(e=>e.control).length>4||(v.settings?.sites||[]).length>8))fail('Sistema Tier III oltre i limiti di controlli o whitelist siti. Il numero di LCN non è limitato a 8 dal formato.');
     }
   }
   ref(doc.settings?.defaultID,'radioIDs','settings.defaultID');
@@ -167,14 +171,26 @@ function checkAddition(doc){
   for(const row of doc.channels||[]){const c=Object.values(row)[0];if(!positive(c.rxFrequency)||!positive(c.txFrequency))fail('Ogni canale aggiunto richiede RX e TX positive sulla griglia di 10 Hz.');}
   for(const row of doc.contacts||[])if(row.dmr?.type==='AllCall'&&Number(row.dmr.number)!==0xFFFFFF)fail('AllCall RadioFoundry richiede 16777215. Usa GroupCall per All Call locali, di zona o personalizzate.');
 }
+// Validate generated additions with the real storage-area budget even when no
+// base is loaded. The 256 keyed entry slots are only a nominal upper bound.
+export function verifyAddition(additionYaml){
+  const incoming=readYaml(additionYaml);checkAddition(incoming.doc);executableSystems(incoming.model);
+  if(incoming.notes.length)fail('Le aggiunte contengono elementi non importabili: '+incoming.notes.map(n=>n.code).join(', '));
+  return {counts:counts(incoming.model),validation:validate(incoming.model).map(problem)};
+}
 export function merge(base,additionYaml,options={}){
   // Re-read for every preview/download; never mutate the loaded base or its bytes.
   const original=inspect(base),incoming=readYaml(additionYaml);
   checkAddition(incoming.doc);
   if(incoming.notes.length)fail('Le aggiunte contengono elementi non importabili: '+incoming.notes.map(n=>n.code).join(', '));
   const before=counts(original.model),added=counts(incoming.model);
+  if([...original.model.systems,...incoming.model.systems].reduce((n,s)=>n+s.entries.length,0)>MODE_LIMITS.entries)fail('La fusione supera le 256 voci di sistema complessive del formato RadioFoundry.');
   const partitions=checkSystems(original.model,incoming.model,options);
   const audit={format:base.format,before,added,system_partitions:partitions,after:null,renamed:[],warnings:[...base.warnings],remapped_ids:0};
+  audit.runtime_tables=[...original.model.systems.map(s=>({s,source:'base'})),...incoming.model.systems.map(s=>({s,source:'addition'}))]
+    .filter(({s})=>s.type===1).map(({s,source})=>{const channels=s.entries.filter(e=>e.cls===0);return {name:s.name,source,stored:channels.length,runtime_table_limit:8,loaded_lcns:channels.slice(0,8).map(e=>e.chan),stored_only_lcns:channels.slice(8).map(e=>e.chan)};});
+  audit.runtime_table_complete=audit.runtime_tables.every(s=>!s.stored_only_lcns.length);
+  for(const s of audit.runtime_tables)if(s.stored_only_lcns.length)audit.warnings.push(s.name+': '+s.stored+' LCN conservati nel formato editor; il firmware corrente carica le prime 8 mappature esplicite. LCN solo memorizzati oltre la tabella: '+s.stored_only_lcns.join(', ')+'. Servono piano, apprendimento o firmware esteso per seguirli.');
   if(partitions.length)audit.warnings.push('Profili con la stessa identità di rete aggiunti esplicitamente: passaggio manuale, nessun roaming automatico tra profili.');
   const duplicates=duplicateChannels(original.model,incoming.model);
   if(duplicates)audit.warnings.push(duplicates+' canali con parametri RX/TG già presenti: aggiunti separatamente, senza deduplicare reti diverse.');

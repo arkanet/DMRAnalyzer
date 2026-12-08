@@ -47,7 +47,7 @@ test('empty/zero/off-grid TX, invalid roles and removing every control are rejec
 test('identifier audit distinguishes TG, private, reserved, uncertain and All Call without invented global call',()=>{
   const n=network();n.talkgroups=n.talkgroups.filter(r=>r.id!==0xFFFFFF);n.contacts.push({id:0xFFFFFE,sites:[1]});
   n.unclassified_destinations=[{id:555,sites:[1]}];n.talkgroups.push({...n.talkgroups[0]});
-  const r=run(n,{privateContacts:true});assert.equal(r.ready,true);assert.equal(r.document.radioFoundry.systems[0].settings.allCalls,false);
+  const r=run(n,{privateContacts:true});assert.equal(r.ready,true);assert.equal(r.document.radioFoundry.systems[0].settings.allCalls,true);
   const contacts=r.document.contacts.map(c=>c.dmr);
   assert.equal(contacts.filter(c=>c.number===40&&c.type==='GroupCall').length,1);
   assert.equal(contacts.filter(c=>c.number===40&&c.type==='PrivateCall').length,1);
