@@ -138,3 +138,77 @@ test('compact plan and equivalent profiles survive the official native BIN codec
   assert.throws(()=>Merge.merge(occupied,r.yaml,{allowSystemPartitions:true}),/Sistema già presente nella base/);
  }
 });
+
+test('full editor table keeps every LCN in one system and reports the separate runtime table',()=>{
+ const n=fixture(),before=structuredClone(n),r=run(n,{systemStrategy:'full'});
+ assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.runtime_table_complete,false);
+ assert.equal(r.document.radioFoundry.systems.length,1);const s=r.document.radioFoundry.systems[0],p=r.audit[0].profiles[0];
+ assert.equal(s.entries.length,12);assert.equal(p.covered.length,0);assert.equal(r.merge_options.allowSystemPartitions,false);
+ assert.deepEqual(p.runtime_table.loaded_lcns,[1,7,2,3,4,5,6,8]);assert.deepEqual(p.runtime_table.stored_only_lcns,[9,10,11,12]);
+ assert.equal(s.settings.planBaseHz,'420.00000 MHz');assert.ok(s.entries.every(e=>parseFloat(e.txHz)>0));
+ assert.match(CP.instructions(r),/Tabella completa per il formato editor/);assert.match(CP.instructions(r),/Non imparare/);
+ assert.deepEqual(n,before);
+});
+test('full tables survive native BIN and YAML merges without truncating entries or base records',async()=>{
+ const r=run(fixture(),{systemStrategy:'full'});
+ for(const format of ['bin','yaml']){
+  const base=Merge.loadBase('base.'+format,format==='bin'?RF.encode(await model(baseYaml())).bytes:new TextEncoder().encode(baseYaml()));
+  const merged=Merge.merge(base,r.yaml),m=format==='bin'?RF.decode(Image.from(merged.bytes)):await model(merged.text);
+  if(format==='bin')assert.equal(merged.audit.base_records_preserved,true);assert.equal(m.channels[0].name,'Base FM');assert.equal(m.systems.length,1);assert.equal(m.systems[0].entries.length,12);
+  assert.equal(m.systems[0].fields.planBaseHz,420000000);assert.equal(merged.audit.runtime_table_complete,false);
+  assert.deepEqual(merged.audit.runtime_tables[0].stored_only_lcns,[9,10,11,12]);
+  assert.ok(merged.audit.warnings.some(w=>/12 LCN conservati/.test(w)));assert.equal(RF.validate(m).filter(p=>p.level==='error').length,0);
+  const occupied=Merge.loadBase('occupied.'+format,format==='bin'?merged.bytes:new TextEncoder().encode(merged.text));
+  const next=Merge.merge(occupied,baseYaml());const after=format==='bin'?RF.decode(Image.from(next.bytes)):await model(next.text);
+  assert.deepEqual(after.systems[0].entries,m.systems[0].entries);assert.equal(next.audit.runtime_tables[0].source,'base');assert.equal(next.audit.runtime_table_complete,false);
+ }
+});
+test('256 stored entries is a global format capacity, independent of eight runtime entries',async()=>{
+ const exact=run(fixture(256,1),{systemStrategy:'full'});assert.equal(exact.ready,true,exact.errors.join('\n'));
+ const base=Merge.loadBase('empty.yaml',new TextEncoder().encode(baseYaml()));
+ // The 256 key slots share a 4-KiB settings area: the byte budget can bind first.
+ assert.throws(()=>Merge.verifyAddition(exact.yaml),/settings_area_full/);
+ assert.throws(()=>Merge.merge(base,exact.yaml),/settings_area_full/);
+ const spacious=run(fixture(128,1),{systemStrategy:'full'});Merge.verifyAddition(spacious.yaml);
+ const merged=Merge.merge(base,spacious.yaml);assert.equal((await model(merged.text)).systems[0].entries.length,128);
+ const native=RF.decode(RF.encode(await model(merged.text)));assert.equal(native.systems[0].entries.length,128);
+ const overflow=run(fixture(257,1),{systemStrategy:'full'});assert.equal(overflow.ready,false);assert.equal(overflow.yaml,null);assert.match(overflow.errors.join(' '),/256 voci/);
+ const second=fixture(130,1);second.key='SMALL:10';second.network_id=10;
+ const two=CP.assemble({networks:[fixture(130,1),second]},[{key:'SMALL:9',systemStrategy:'full'},{key:'SMALL:10',systemStrategy:'full'}],{allowProvisional:true});
+ assert.equal(two.ready,false);assert.match(two.errors.join(' '),/256 voci/);
+ const first=run(fixture(140,1),{systemStrategy:'full'}),addition=run(second,{systemStrategy:'full'});
+ const occupied=Merge.loadBase('occupied.bin',RF.encode(await model(first.yaml)).bytes);
+ assert.throws(()=>Merge.merge(occupied,addition.yaml),/fusione supera le 256/);
+ const bad=structuredClone(exact.document);bad.radioFoundry.systems[0].entries.push({...bad.radioFoundry.systems[0].entries[0],chan:257});
+ assert.throws(()=>Merge.loadBase('overflow.yaml',new TextEncoder().encode(CP.yaml(bad))),/256 voci/);
+});
+test('full table mode does not bypass control, site, color-code or TX validation',()=>{
+ const manyControls=run(fixture(12,5),{systemStrategy:'full'});assert.equal(manyControls.ready,false);assert.match(manyControls.errors.join(' '),/4 controlli/);
+ const n=fixture(12,1),first=n.sites[0];n.sites=Array.from({length:9},(_,i)=>({...first,site:i+1}));
+ assert.equal(run(n,{systemStrategy:'full'}).ready,false);assert.equal(run(n,{systemStrategy:'full',sitePolicy:'any'}).ready,true);
+ for(const edit of [{txHz:null},{colorCode:16}])assert.equal(run(fixture(),{systemStrategy:'full',channelEdits:[{id:'master:1',enabled:true,...edit}]}).ready,false);
+ const explicit=run(fixture(),{systemStrategy:'explicit'});assert.equal(explicit.ready,false);assert.match(explicit.errors.join(' '),/firmware corrente carica 8/);
+});
+test('call preferences and every fixed-plan field are explicit and survive the official codec',async()=>{
+ for(const enabled of [true,false]){
+  const calls={allCalls:enabled,emergencyAny:enabled,followAll:enabled,privateCalls:enabled};
+  const n=fixture(),r=run(n,{systemStrategy:'plan',calls,planNoLearn:enabled});assert.equal(r.ready,true,r.errors.join('\n'));
+  const s=r.document.radioFoundry.systems[0].settings,m=RF.decode(RF.encode(await model(r.yaml))).systems[0].fields;
+  for(const key of Object.keys(calls)){assert.equal(s[key],enabled);assert.equal(m[key],enabled);}
+  for(const key of ['planBaseHz','planFirstLcn','planSep','planSplitHz','planTxLow','planNoLearn'])assert.ok(Object.hasOwn(s,key));
+  assert.equal(m.planNoLearn,enabled);assert.equal(m.planFirstLcn,1);assert.equal(m.planSep,3);
+  assert.equal(r.document.contacts.length,1);assert.equal(r.document.contacts[0].dmr.number,40);
+  assert.match(CP.instructions(r),/emergenze/);assert.deepEqual(n.talkgroups.map(t=>t.id),[40]);
+ }
+ const empty=fixture(4,1);empty.talkgroups=[];
+ assert.equal(run(empty,{calls:{followAll:true}},{monitor:false,allowProvisional:true}).ready,true);
+ assert.equal(run(empty,{calls:{followAll:false}},{monitor:true,allowProvisional:true}).ready,false);
+ const noPlan=fixture(4,1);noPlan.frequency_plan=null;
+ const r=run(noPlan,{systemStrategy:'full'});assert.equal(r.ready,true);const s=r.document.radioFoundry.systems[0].settings;
+ assert.deepEqual([s.planBaseHz,s.planFirstLcn,s.planSep,s.planSplitHz,s.planTxLow,s.planNoLearn],[0,0,0,0,false,false]);
+ assert.equal(s.allCalls,true);assert.equal(s.emergencyAny,true);assert.equal(s.privateCalls,true);assert.equal(s.followAll,true);
+ assert.match(CP.instructions(r),/Piano fisso \*\*assente/);
+ assert.equal(run(noPlan,{systemStrategy:'full',planNoLearn:true}).ready,false);
+ for(const calls of [null,[],{allCalls:'true'},{unexpected:true}])assert.equal(run(fixture(),{calls}).ready,false);
+ assert.equal(run(fixture(),{planNoLearn:'true'}).ready,false);
+});

@@ -68,7 +68,12 @@ Il target è il formato qdmr YAML con estensione `radioFoundry`, verificato con
 RadioFoundry alla revisione `72242ab0cea6bb463863e0fa5aa0bb4f8187b548`.
 
 - Massimo 8 sistemi Tier III eseguiti dalla radio.
-- Per sistema: massimo 4 controlli, 8 canali totali e 8 siti in whitelist.
+- Formato editor: 256 voci di sistema complessive nel codeplug, inclusa la base;
+  nessun limite di otto LCN per singola rete nel formato.
+- Firmware attuale: carica otto mappature esplicite per sistema e quattro controlli;
+  il piano fisso e l’apprendimento possono risolvere altri LCN.
+- Whitelist: otto identificativi Site opzionali per sistema. Vuota ammette tutti
+  i siti della stessa MODEL/NET e categoria; non è il numero totale dei siti.
 - Massimo 1024 contatti, 76 liste RX, 32 membri per lista, 1024 canali utente,
   68 zone e 80 canali per zona.
 - Un LCN associato a frequenze o CC diversi nella stessa rete blocca l'export:
@@ -346,7 +351,8 @@ Tutte le basi e le credenziali nei test sono sintetiche.
 3. Seleziona i soli LCN da integrare. Una riga selezionata ma incompleta blocca
    l’export; non viene omessa silenziosamente. Frequenze e LCN provvisori richiedono
    l’opzione esplicita. Un sistema richiede almeno un controllo, massimo quattro
-   controlli e otto righe. Le righe duplicate dello stesso LCN devono concordare
+   controlli programmati. La tabella completa ammette oltre otto righe nel formato,
+   con avviso separato sul caricamento firmware. Le righe duplicate dello stesso LCN devono concordare
    su ruolo, RX, TX e CC.
 4. Verifica gli identificativi: i TG diventano GroupCall; solo 16777215 diventa
    AllCall. Le All Call locali/di zona/personalizzate restano GroupCall con il
@@ -395,7 +401,8 @@ fit lineare esatto di ancore coerenti; nessuna regressione approssimata.
 **Aggiungi canale** crea una riga manuale nel sito scelto. Compila LCN (necessario
 solo per Tier III), RX, TX, CC e ruolo, poi seleziona la riga. Sono ammesse fino a
 128 righe manuali di lavoro per rete; l’export continua a imporre tutti i limiti
-RadioFoundry, incluso il massimo di otto LCN per sistema Tier III.
+del formato RadioFoundry e segnala separatamente le otto mappature esplicite
+caricate dal firmware corrente. La tabella completa non è limitata a otto LCN.
 
 **Calcola RX mancanti** usa primo LCN, RX base e passo per riempire solo i campi
 vuoti; RX già compilate non sono sovrascritte. TX vuote/ancora uguali alla precedente
@@ -435,7 +442,8 @@ in TG né abilita una trasmissione. TX rimane sempre valorizzata: se ignota, TX=
 
 ## Piano fisso e profili equivalenti (0.9.0)
 
-Il limite di otto voci riguarda la tabella programmata: un piano fisso può
+Il limite di otto voci riguarda la tabella caricata dal firmware, non il formato
+del codeplug che ammette 256 voci di sistema complessive. Un piano fisso può
 risolvere ulteriori LCN. Gli otto siti sono invece una whitelist opzionale:
 lista vuota significa qualsiasi sito della stessa MODEL/NET e categoria.
 Rimangono quattro controlli programmati e otto slot sistema eseguibili.
@@ -444,7 +452,8 @@ Rimangono quattro controlli programmati e otto slot sistema eseguibili.
 
 1. Seleziona e verifica siti, canali e CC. Conferma i dati provvisori quando occorre.
 2. Scegli **Adattamento ai limiti**: automatico (default UI), solo tabella,
-   sistema unico con piano, oppure profili espliciti con passaggio manuale.
+   tabella completa per l’editor, sistema unico con piano, oppure profili espliciti
+   con passaggio manuale.
 3. **Siti ammessi** resta limitato alla selezione. Apri la whitelist solo quando
    vuoi ammettere altri siti della stessa identità di rete.
 4. **Verifica codeplug** mostra LCN selezionati, righe esplicite, copertura del
@@ -479,8 +488,8 @@ di un altro sito non prova la sua raggiungibilità. Nessun controllo viene inven
 Contatti e TGL vengono creati una volta per rete; i canali dei profili stanno nella
 stessa zona (divisa solo oltre il limite di 80 canali per zona).
 
-Ogni profilo deve avere almeno un controllo, massimo quattro controlli e otto
-voci esplicite; la whitelist chiusa ha massimo otto siti. Se servono più di otto
+Ogni profilo destinato alla tabella del firmware deve avere almeno un controllo,
+massimo quattro controlli e otto voci esplicite; la whitelist chiusa ha massimo otto siti. Se servono più di otto
 sistemi in totale, inclusa la base, la generazione/fusione si ferma senza tagli.
 Il roaming Tier III resta interno al profilo attivo. **Nessun roaming automatico
 fra profili**, nessuna scansione trunk aggiunta dal codeplug.
@@ -502,3 +511,50 @@ Riferimenti di formato:
 - [Piano e precedenza delle sorgenti](https://github.com/RadioFoundry/RadioFoundry/blob/main/core/dmr/trunk/t3_plan.h)
 - [Lookup TX/RX](https://github.com/RadioFoundry/RadioFoundry/blob/main/core/dmr/trunk/t3_plan.c)
 - [Codeplug Tier III](https://github.com/RadioFoundry/RadioFoundry/blob/main/docs/spec/dmr-trunking-codeplug.md)
+
+## Tabella completa e campi sempre espliciti (0.10.0)
+
+Scegli **Tutti gli LCN in un unico sistema (formato editor)** per conservare ogni
+riga selezionata in una rete sola. Non applica il blocco di otto LCN del vecchio
+export e non crea subnet. La fusione BIN/YAML conserva anche le voci successive
+all’ottava; conta tutte le voci della base e delle aggiunte contro la capacità
+complessiva di 256, prima di chiamare il codec che altrimenti potrebbe troncarle.
+Controlli, whitelist, identità, RX/TX e CC continuano a essere verificati.
+
+`runtime_table_complete` indica solo se le tabelle esplicite rientrano nella RAM
+del firmware attuale: non certifica ricezione, copertura o risoluzione via piano.
+`runtime_table.loaded_lcns` e `stored_only_lcns` nel rapporto, e `runtime_tables`
+con gli stessi elenchi e origine base/aggiunta in `Fusione.json`, rendono visibili
+le voci caricate e quelle soltanto memorizzate oltre l’ottava. Il messaggio
+**valido per editor** distingue il salvataggio dalla funzionalità sulla radio.
+La strategia automatica resta disponibile per produrre piano o profili adatti
+alla tabella del firmware corrente. La whitelist di otto siti resta facoltativa:
+non va sostituita con subnet quando si vuole semplicemente ammettere altri siti.
+
+Le quattro opzioni `allCalls`, `emergencyAny`, `followAll`, `privateCalls` sono
+scritte come booleani in ogni sistema Tier III. Il default è true per tutte;
+`followAll` rispetta la casella generale **Segui tutti i TG della rete**, le altre
+hanno caselle per rete. L’API accetta `choice.calls` con i medesimi nomi. Non sono
+prove di chiamate osservate e non creano contatti falsi: una ricezione All Call
+abilitata non inventa un contatto 16777215; le chiamate private ricevute non
+trasformano gli ID individuali in TG o in membri delle TGL.
+
+Il piano esporta sempre `planBaseHz`, `planFirstLcn`, `planSep`, `planSplitHz`,
+`planTxLow`, `planNoLearn`. Se un piano RX è acquisito/manuale e accettato,
+base TX e split si ricavano dalle coppie RX/TX selezionate; restano esplicite le
+righe che non combaciano. Il piano è incluso anche nella tabella completa o
+nella tabella piccola, senza togliere le relative righe. Senza piano valido:
+base/primo LCN/passo/split sono 0, verso e blocco apprendimento false; RadioFoundry
+mostra la frequenza iniziale vuota, cioè piano assente. `planSep=0` è il codice
+di 5 kHz, ma rimane inattivo con base zero. `choice.planNoLearn=true` è consentito
+solo con piano applicato. L’apprendimento dell’identità `learnSystem` è un campo
+diverso e resta disabilitato. La guida Markdown e l’anteprima mostrano tutte le
+opzioni e i parametri di piano con unità e TX sempre presenti.
+
+[Verifica dei limiti e fonti ufficiali](RADIOFOUNDRY_LIMITS.md).
+
+Le 256 voci sono un massimo nominale di chiavi. Sistemi, LCN, tag dei canali e
+altre impostazioni condividono un settore di 4 KiB (4080 byte utili con header
+attuale): il limite in byte può essere raggiunto prima. La verifica del codec
+blocca `settings_area_full` anche prima del download senza base, e ricontrolla
+lo spazio complessivo durante la fusione.

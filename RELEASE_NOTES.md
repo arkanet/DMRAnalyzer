@@ -1,22 +1,29 @@
-# DMRAnalyzer 0.9.0
+# DMRAnalyzer 0.10.0
 
-Reti Tier III oltre otto mappature esplicite: piano fisso oppure profili equivalenti.
+Tabella completa Tier III in un solo sistema, distinguendo formato editor e RAM
+firmware. Preferenze chiamate e piano fisso sempre espliciti nell’export.
 
-- Adattamento ai limiti selezionabile: automatico, tabella esplicita, piano fisso,
-  profili con passaggio manuale. L’interfaccia propone automatico; le vecchie
-  chiamate API senza opzione mantengono la tabella esplicita.
-- Il piano fisso richiede un piano acquisito/manuale e accettazione dei dati
-  provvisori. Controlli, frequenze/TX discordanti e CC non compatibili restano
-  espliciti. Base TX, passo, verso e split sono verificati nel codec nativo.
-- Whitelist aperta separata e volontaria: lista vuota significa qualsiasi sito
-  della stessa MODEL/NET e categoria. La selezione dei siti resta il default.
-- Suddivisione senza troncamenti, mantenendo controlli e identità originale,
-  una zona di rete e contatti/TGL condivisi. Il passaggio fra profili è manuale:
-  non aggiunge roaming o scansione trunk al firmware RadioFoundry.
-- La fusione ammette identità equivalenti soltanto nelle nuove aggiunte quando
-  autorizzate esplicitamente dal generatore. Un’identità già presente nella base
-  resta protetta; il limite dei primi otto slot sistema rimane applicato.
-- Selezioni e strategia persistono nell’HTML offline; JSON e guida Markdown
-  distinguono righe esplicite da righe coperte dal piano, sempre con RX/TX.
-- Test sintetici per piani, eccezioni CC/TX, split duplex, whitelist, profili,
-  codec nativo, fusione BIN/YAML e browser. Nessun dato personale nel repository.
+- Nuova strategia **Tutti gli LCN in un unico sistema (formato editor)**: oltre
+  otto LCN senza subnet, con tutte le righe conservate in YAML e BIN.
+- Rimosso il blocco di otto voci da import e fusione. Controllo della capacità
+  reale: 256 voci complessive fra base e aggiunte prima del codec, senza troncamenti.
+- Avviso separato: il firmware RadioFoundry corrente carica ancora otto mappature
+  esplicite. Rapporto e audit elencano le voci oltre la tabella; il formato valido
+  non viene descritto come pronto a seguire automaticamente ogni LCN sulla radio.
+- Gli otto siti sono una whitelist opzionale, non il totale dei siti della rete.
+  Piano e profili restano disponibili per adattarsi al firmware attuale.
+- All Call, emergenze, tutti i gruppi e chiamate private sono esportati sempre,
+  abilitati di default e modificabili. Non inventano TG, contatti o ID personali.
+- Tutti i campi del piano fisso sono scritti esplicitamente, anche con tabella
+  completa: base TX, primo LCN, passo, split, verso e blocco apprendimento.
+  Senza piano valido la base è vuota/zero e il piano è inattivo. Il blocco
+  apprendimento è selezionabile soltanto con piano valido.
+- Guida Markdown, anteprima, audit e HTML offline conservano le scelte.
+- Test per 12/128 LCN e limiti nominali di 256 voci, overflow globale, fusione BIN/YAML, campi chiamate/piano,
+  riferimenti della base e browser. Documentate le fonti RadioFoundry verificate.
+
+Le 256 voci sono un massimo nominale di chiavi. Sistemi, LCN, tag dei canali e
+altre impostazioni condividono un settore di 4 KiB (4080 byte utili con header
+attuale): il limite in byte può essere raggiunto prima. La verifica del codec
+blocca `settings_area_full` anche prima del download senza base, e ricontrolla
+lo spazio complessivo durante la fusione.

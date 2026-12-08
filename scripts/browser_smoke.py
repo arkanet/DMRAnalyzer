@@ -439,6 +439,35 @@ def main():
                 assert len(plan['audit'][0]['profiles'][0]['covered'])>0
                 page.locator('#cp-merge-preview').click()
                 assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                # Complete native-editor tables keep >8 LCN in one system,
+                # while the runtime warning and all call/plan fields stay explicit.
+                page.locator('#cp-strategy-0').select_option('full')
+                page.locator('#cp-call-emergencyAny-0').uncheck()
+                page.locator('#cp-plan-no-learn-0').check()
+                page.locator('#cp-preview').click()
+                assert 'valido per editor' in page.locator('#cp-status').inner_text()
+                full=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions())')
+                assert full['ready'] and not full['runtime_table_complete']
+                assert len(full['document']['radioFoundry']['systems'])==1
+                fs=full['document']['radioFoundry']['systems'][0]
+                assert len(fs['entries'])>8 and fs['settings']['planNoLearn']
+                assert fs['settings']['allCalls'] and fs['settings']['privateCalls'] and fs['settings']['followAll']
+                assert not fs['settings']['emergencyAny']
+                assert 'primo LCN' in page.locator('#cp-status').inner_text()
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito valido per editor' in page.locator('#cp-merge-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Full_table_offline.html')
+                page.goto((out/'Full_table_offline.html').resolve().as_uri())
+                assert page.locator('#cp-strategy-0').input_value()=='full'
+                assert not page.locator('#cp-call-emergencyAny-0').is_checked()
+                assert page.locator('#cp-plan-no-learn-0').is_checked()
+                page.locator('#cp-preview').click()
+                assert 'valido per editor' in page.locator('#cp-status').inner_text()
+                # Reload the base: offline reports deliberately do not embed it.
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
+                page.locator('#cp-plan-no-learn-0').uncheck()
                 page.locator('#cp-strategy-0').select_option('split')
                 page.locator('#cp-preview').click()
                 split=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions())')
