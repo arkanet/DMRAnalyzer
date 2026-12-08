@@ -367,3 +367,15 @@ altre impostazioni condividono un settore di 4 KiB (4080 byte utili con header
 attuale): il limite in byte può essere raggiunto prima. La verifica del codec
 blocca `settings_area_full` anche prima del download senza base, e ricontrolla
 lo spazio complessivo durante la fusione.
+
+### Numerazione Motorola conservata (0.11.1)
+
+Le colonne modificabili e `entries.channel` sono **LCN di portante**. Per Capacity
+Plus e Connect Plus, `native_numbering=LSN` indica i dati originali separati in
+`entries.native_channels`: LSN, timeslot, LCN osservato, ruolo e provenienza.
+Due LSN sulla stessa portante vengono mantenuti entrambi. Cambiare il LCN manuale
+non riscrive l’LSN acquisito né il suo slot. `fallback_slots` indica solo gli slot
+scelti per i canali fissi RF, non quelli osservati dalla segnalazione trunk.
+La frequenza di cattura Capacity Plus ha ruolo `reference`, non viene dichiarata
+rest channel senza evidenza. I ruoli rest/traffic della segnalazione restano
+conservati con i rispettivi LSN. Il dettaglio delle righe mostra questi dati.

@@ -232,7 +232,7 @@ function configureCodeplug(){
     const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
     const networkLabel=node('label','Nome rete: '),networkName=node('input',undefined,{id:'cp-name-'+i,type:'text',value:DMRCodeplug.detectedName(p),maxLength:64,className:'cp-name'});
     networkName.setAttribute('aria-label','Nome rete '+p.key);networkLabel.append(networkName);box.append(networkLabel,node('p','Identità rilevata: '+DMRCodeplug.detectedName(p)+'. Il nome è modificabile; MODEL/NET restano quelli acquisiti. RadioFoundry conserva fino a 16 byte UTF-8.',{className:'form-note'}));
-    if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+' · '+(support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
+    if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+(support.nativeNumbering?' · origine '+support.nativeNumbering:'')+' · '+(support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
@@ -265,6 +265,7 @@ function configureCodeplug(){
         [['control',support.protocol==='CAPACITY_PLUS'?'Rest / riferimento':'Controllo'],['traffic','Traffico']].forEach(([value,text])=>role.append(node('option',text,{value})));role.value=r.control?'control':'traffic';
         role.setAttribute('aria-label','Ruolo LCN '+p.key+' Site '+s.site+' riga '+j);
         const roleField=node('div');roleField.append(role,node('small','Rilevato: '+(r.control?support.referenceLabel:'Traffico'),{className:'cp-evidence'}));
+        if(r.native_channels?.length)roleField.append(node('small','Origine: '+r.native_channels.map(n=>'LSN '+n.lsn+' / TS'+n.timeslot+' / '+n.role).join('; '),{className:'cp-evidence'}));
         const lcnField=node('div'),rxField=node('div');lcnField.append(lcn);rxField.append(rx);
         const evidence=node('small',undefined,{className:'cp-evidence'}),rxEvidence=node('small',undefined,{className:'cp-evidence'});
         const refreshEvidence=()=>{

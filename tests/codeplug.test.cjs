@@ -329,8 +329,8 @@ test('MOTOTRBO trunk catalogue keeps edited roles, per-site numbering, TG/TGL an
  const r=CP.assemble({networks:[a,b,c]},[{key:a.key,name:'CAP rest',channelEdits:[{id:'master:1',enabled:true,channel:7,txHz:410100000}]},{key:b.key},{key:c.key}],{privateContacts:true});
  assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.trunk_networks.length,3);
  const [ca,co,cm]=r.trunk_networks;
- assert.equal(ca.protocol,'CAPACITY_PLUS');assert.equal(ca.numbering,'LSN');assert.equal(ca.name,'CAP rest');
- assert.equal(ca.identity_scope,'capture_group');assert.equal(ca.network_id,null);assert.equal(ca.capture_group,'FILE-synthetic');assert.equal(ca.entries[0].channel,7);assert.equal(ca.entries[0].role,'rest');assert.equal(ca.entries[0].tx_hz,410100000);
+ assert.equal(ca.protocol,'CAPACITY_PLUS');assert.equal(ca.numbering,'LCN');assert.equal(ca.name,'CAP rest');
+ assert.equal(ca.identity_scope,'capture_group');assert.equal(ca.network_id,null);assert.equal(ca.capture_group,'FILE-synthetic');assert.equal(ca.entries[0].channel,7);assert.equal(ca.entries[0].role,'reference');assert.equal(ca.entries[0].tx_hz,410100000);
  assert.equal(co.protocol,'CONNECT_PLUS');assert.equal(co.numbering,'LCN');assert.equal(co.entries[0].role,'control');assert.equal(co.identity_scope,'observed_network');
  assert.equal(cm.protocol,'CAPACITY_MAX');assert.equal(cm.numbering,'LPCN');assert.equal(cm.target.native_trunk_supported,true);
  assert.equal(ca.target.native_trunk_supported,false);assert.equal(co.target.native_trunk_supported,false);
@@ -341,4 +341,18 @@ test('MOTOTRBO trunk catalogue keeps edited roles, per-site numbering, TG/TGL an
  const changed=CP.assemble({networks:[a]},[{key:a.key,channelEdits:[{id:'master:1',enabled:true,control:false}]}]);
  assert.equal(changed.trunk_networks[0].entries[0].role,'traffic');assert.equal(changed.audit[0].corrections[0].selected.control,false);
  const tier2=cap();tier2.protocol=tier2.model='TIER_II';tier2.key='TIER_II:TEST';assert.equal(run(tier2).trunk_networks.length,0);
+});
+
+test('Motorola original LSN and slot survive carrier grouping and manual LCN edits',()=>{
+ for(const protocol of ['CAPACITY_PLUS','CONNECT_PLUS']){
+  const n=cap();n.protocol=n.model=protocol;n.network_id=protocol==='CAPACITY_PLUS'?null:12;
+  n.traffic_channels=[{site:1,channel:2,lsn:4,timeslot:2,role:'rest',freq_mhz:'420.11250',cc:1,tag:'R'},
+   {site:1,channel:2,lsn:3,timeslot:1,role:'traffic',freq_mhz:'420.11250',cc:1,tag:'R'}];
+  const before=structuredClone(n),rows=CP.channelRows(n),r=CP.assemble({networks:[n]},[{key:n.key,channelEdits:[{id:rows[1].id,enabled:true,channel:7}]}]);
+  assert.equal(r.ready,true,r.errors.join(' '));const net=r.trunk_networks[0],entry=net.entries.find(e=>e.carrier_lcn===7);
+  assert.equal(net.numbering,'LCN');assert.equal(net.native_numbering,'LSN');assert.equal(entry.channel,7);
+  assert.deepEqual(entry.native_channels.map(n=>[n.lsn,n.timeslot,n.carrier_lcn,n.role]),[[4,2,2,'rest'],[3,1,2,'traffic']]);
+  assert.deepEqual(entry.fallback_slots,[1,2]);assert.equal(entry.source.channel,2);assert.equal(entry.native_channels.length,2);
+  assert.deepEqual(n,before);
+ }
 });

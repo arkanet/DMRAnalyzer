@@ -39,13 +39,20 @@ globalThis.DMRCodeplug=(()=>{
     const rows=[];
     for(const s of p.sites){
       rows.push({id:'master:'+s.site,site:s.site,control:true,channel:s.channel??null,rxHz:s.freq_hz??null,cc:s.cc??null,tag:s.tag,channel_status:s.channel_status});
-      const seen=new Set();
+      const seen=new Map();
       for(const t of p.traffic_channels||[]){
         if(t.site!==s.site)continue;
         const rx=hz(t.freq_mhz),key=t.channel+':'+rx;
-        if(seen.has(key)||(t.channel===s.channel&&rx===s.freq_hz))continue;
-        seen.add(key);
-        rows.push({id:'traffic:'+s.site+':'+key,site:s.site,control:false,channel:t.channel??null,rxHz:rx,cc:t.cc??t.color_code??null,tag:t.tag,channel_status:t.channel_status,evidence:t.evidence});
+        let row=seen.get(key)||rows.find(r=>r.site===s.site&&r.channel===t.channel&&r.rxHz===rx);
+        if(!row){
+          row={id:'traffic:'+s.site+':'+key,site:s.site,control:false,channel:t.channel??null,rxHz:rx,cc:t.cc??t.color_code??null,tag:t.tag,channel_status:t.channel_status,evidence:t.evidence};
+          rows.push(row);
+        }
+        seen.set(key,row);
+        if(Number.isInteger(t.lsn)){
+          row.native_channels??=[];
+          if(!row.native_channels.some(n=>n.lsn===t.lsn&&n.role===t.role))row.native_channels.push({lsn:t.lsn,timeslot:t.timeslot??null,carrier_lcn:t.channel,role:t.role??null,tag:t.tag,evidence:t.evidence});
+        }
       }
     }
     return rows.concat(manualRows.map(r=>({...r,control:false,cc:null,tag:'M',channel_status:'candidate'})));
@@ -62,7 +69,7 @@ globalThis.DMRCodeplug=(()=>{
     else if(protocol==='INVENTORY')reason='Inventario senza topologia Tier III verificata: esportazione RadioFoundry Tier III non disponibile. Il profilo JSON resta esportabile.';
     else if(!tier3)reason='Protocollo '+protocol+' non supportato dall’esportatore RadioFoundry Tier III. Il profilo JSON resta esportabile.';
     else if(!supported)reason='Identità o topologia Tier III non verificata: completa l’analisi dei messaggi prima dell’export RadioFoundry. Il profilo JSON resta esportabile.';
-    return {protocol,tier3,supported,mode,trunk:tier3||['CAPACITY_PLUS','CONNECT_PLUS'].includes(protocol)||['CAPACITY_PLUS','CONNECT_PLUS'].includes(p.model),nativeTrunk:tier3&&supported,numbering:family==='Capacity Plus'?'LSN':tier3?'LPCN':'LCN',reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
+    return {protocol,tier3,supported,mode,trunk:tier3||['CAPACITY_PLUS','CONNECT_PLUS'].includes(protocol)||['CAPACITY_PLUS','CONNECT_PLUS'].includes(p.model),nativeTrunk:tier3&&supported,numbering:tier3?'LPCN':'LCN',nativeNumbering:['Capacity Plus','Connect Plus'].includes(family)?'LSN':null,reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
   }
   function selectionRows(p,choice,wanted,localErrors){
     const manualRows=choice.manualRows||[];
@@ -220,7 +227,7 @@ globalThis.DMRCodeplug=(()=>{
       if(!validCC(resolved.cc)){errors.push('Color Code mancante o non valido: '+origin+'. Usa 0–15.');continue;}
       const carrierKey=row.site+':'+row.rxHz+':'+row.txHz+':'+resolved.cc;
       if(!carriers.has(carrierKey))carriers.set(carrierKey,{site:row.site,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,cc:resolved.cc,slots:new Set(),origins:[],mappings:[],color_code_sources:[]});
-      const carrier=carriers.get(carrierKey);slots.forEach(n=>carrier.slots.add(n));carrier.origins.push(row.id);carrier.mappings.push({row_id:row.id,site:row.site,channel:row.channel,role:row.control?((p.protocol||p.model)==='CAPACITY_PLUS'?'rest':'control'):'traffic',rx_hz:row.rxHz,tx_hz:row.txHz,cc:resolved.cc,slots:[...slots],source:row.original});carrier.color_code_sources.push({row_id:row.id,...resolved});
+      const carrier=carriers.get(carrierKey);slots.forEach(n=>carrier.slots.add(n));carrier.origins.push(row.id);carrier.mappings.push({row_id:row.id,site:row.site,channel:row.channel,role:row.control!==row.original.control?(row.control?((p.protocol||p.model)==='CAPACITY_PLUS'?'rest':'control'):'traffic'):row.control?((p.protocol||p.model)==='CAPACITY_PLUS'?'reference':'control'):row.native_channels?.length?[...new Set(row.native_channels.map(n=>n.role))].sort().join('/'):'traffic',carrier_lcn:row.channel,native_channels:row.native_channels||[],rx_hz:row.rxHz,tx_hz:row.txHz,cc:resolved.cc,slots:[...slots],fallback_slots:[...slots],source:row.original});carrier.color_code_sources.push({row_id:row.id,...resolved});
       if(row.manual||row.control!==row.original.control||row.txSource==='manual'||Object.hasOwn(edits.get(row.id)||{},'colorCode')||Object.hasOwn(edits.get(row.id)||{},'slots'))corrections.push({row_id:row.id,original:row.original,selected:{channel:row.channel,rxHz:row.rxHz,txHz:row.txHz,tx_source:row.txSource,colorCode:resolved.cc,control:row.control,slots},source:'manual'});
     }
     if(!carriers.size)errors.push('Nessuna portante RX completa e selezionata.');
@@ -264,7 +271,7 @@ globalThis.DMRCodeplug=(()=>{
       return {key:p.key,name:a.name,detected_name:a.detected_name,protocol:support.protocol,brand:p.brand,
         model:MODELS.includes(p.model)?p.model:null,network_id:support.protocol!=='CAPACITY_PLUS'&&Number.isInteger(p.network_id)?p.network_id:null,
         capture_group:support.protocol==='CAPACITY_PLUS'?(p.capture_group??p.network_id??p.key.split(':').slice(1).join(':')):null,
-        identity_scope:support.protocol==='CAPACITY_PLUS'||!Number.isInteger(p.network_id)?'capture_group':'observed_network',numbering:support.numbering,
+        identity_scope:support.protocol==='CAPACITY_PLUS'||!Number.isInteger(p.network_id)?'capture_group':'observed_network',numbering:support.numbering,native_numbering:support.nativeNumbering,
         sites:p.sites.filter(s=>sites.has(s.site)),
         entries:a.mode==='tier3'?(a.entries||[]).map(e=>({channel:e.channel,role:e.control?'control':'traffic',sites:e.sites,rx_hz:e.rx,tx_hz:e.tx,cc:e.cc,tx_source:e.tx_source,origins:e.origins})):(a.carriers||[]).flatMap(c=>c.mappings),
         talkgroups:tg,contacts:a.identifiers?.radios||[],

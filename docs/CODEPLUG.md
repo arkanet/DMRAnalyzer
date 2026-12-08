@@ -593,3 +593,15 @@ RadioFoundry non registra un tipo nativo: il percorso RF è ancora
 rete trunk per un adattatore futuro ma **non è apribile come sistema trunk RF**.
 Implementare l’inseguimento di queste famiglie richiede modifiche al firmware e
 al formato/codec RadioFoundry; rinominarle Tier III non lo abilita.
+
+### Numerazione Motorola conservata (0.11.1)
+
+Le colonne modificabili e `entries.channel` sono **LCN di portante**. Per Capacity
+Plus e Connect Plus, `native_numbering=LSN` indica i dati originali separati in
+`entries.native_channels`: LSN, timeslot, LCN osservato, ruolo e provenienza.
+Due LSN sulla stessa portante vengono mantenuti entrambi. Cambiare il LCN manuale
+non riscrive l’LSN acquisito né il suo slot. `fallback_slots` indica solo gli slot
+scelti per i canali fissi RF, non quelli osservati dalla segnalazione trunk.
+La frequenza di cattura Capacity Plus ha ruolo `reference`, non viene dichiarata
+rest channel senza evidenza. I ruoli rest/traffic della segnalazione restano
+conservati con i rispettivi LSN. Il dettaglio delle righe mostra questi dati.
