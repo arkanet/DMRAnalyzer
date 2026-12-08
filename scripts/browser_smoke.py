@@ -329,6 +329,7 @@ def main():
                 downloaded.value.save_as(out/'Trunk_Networks.json')
                 trunk=json.loads((out/'Trunk_Networks.json').read_text())['networks'][0]
                 assert trunk['protocol']=='CAPACITY_PLUS' and trunk['numbering']=='LSN'
+                assert trunk['network_id'] is None and trunk['identity_scope']=='capture_group'
                 assert not trunk['target']['native_trunk_supported']
                 assert any(e['channel']==7 and e['role']=='rest' for e in trunk['entries'])
                 assert any(e['channel']==8 and e['rx_hz']==462237500 for e in trunk['entries'])

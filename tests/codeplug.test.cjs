@@ -322,7 +322,7 @@ test('received frequency with candidate LCN requires review before trunk export'
 });
 
 test('MOTOTRBO trunk catalogue keeps edited roles, per-site numbering, TG/TGL and target limits',()=>{
- const a=cap(),b=cap('CONNECT_PLUS:12');a.network_id=null;b.model=b.protocol='CONNECT_PLUS';b.network_id=12;
+ const a=cap(),b=cap('CONNECT_PLUS:12');a.network_id='FILE-synthetic';b.model=b.protocol='CONNECT_PLUS';b.network_id=12;
  a.sites[0].channel=4;b.sites[0].channel=8;
  const c=network();c.protocol='CAPACITY_MAX';c.brand='MOTOTRBO Capacity Max';
  const before=structuredClone([a,b,c]);
@@ -330,7 +330,7 @@ test('MOTOTRBO trunk catalogue keeps edited roles, per-site numbering, TG/TGL an
  assert.equal(r.ready,true,r.errors.join('\n'));assert.equal(r.trunk_networks.length,3);
  const [ca,co,cm]=r.trunk_networks;
  assert.equal(ca.protocol,'CAPACITY_PLUS');assert.equal(ca.numbering,'LSN');assert.equal(ca.name,'CAP rest');
- assert.equal(ca.identity_scope,'capture_group');assert.equal(ca.entries[0].channel,7);assert.equal(ca.entries[0].role,'rest');assert.equal(ca.entries[0].tx_hz,410100000);
+ assert.equal(ca.identity_scope,'capture_group');assert.equal(ca.network_id,null);assert.equal(ca.capture_group,'FILE-synthetic');assert.equal(ca.entries[0].channel,7);assert.equal(ca.entries[0].role,'rest');assert.equal(ca.entries[0].tx_hz,410100000);
  assert.equal(co.protocol,'CONNECT_PLUS');assert.equal(co.numbering,'LCN');assert.equal(co.entries[0].role,'control');assert.equal(co.identity_scope,'observed_network');
  assert.equal(cm.protocol,'CAPACITY_MAX');assert.equal(cm.numbering,'LPCN');assert.equal(cm.target.native_trunk_supported,true);
  assert.equal(ca.target.native_trunk_supported,false);assert.equal(co.target.native_trunk_supported,false);

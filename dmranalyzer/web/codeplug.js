@@ -262,8 +262,9 @@ globalThis.DMRCodeplug=(()=>{
       const p=profile.networks.find(p=>p.key===a.network),choice=selections.find(c=>c.key===p.key),support=targetSupport(p);
       const sites=new Set(a.sites||[]),tg=a.identifiers?.tg||[];
       return {key:p.key,name:a.name,detected_name:a.detected_name,protocol:support.protocol,brand:p.brand,
-        model:MODELS.includes(p.model)?p.model:null,network_id:p.network_id??null,
-        identity_scope:p.network_id==null?'capture_group':'observed_network',numbering:support.numbering,
+        model:MODELS.includes(p.model)?p.model:null,network_id:support.protocol!=='CAPACITY_PLUS'&&Number.isInteger(p.network_id)?p.network_id:null,
+        capture_group:support.protocol==='CAPACITY_PLUS'?(p.capture_group??p.network_id??p.key.split(':').slice(1).join(':')):null,
+        identity_scope:support.protocol==='CAPACITY_PLUS'||!Number.isInteger(p.network_id)?'capture_group':'observed_network',numbering:support.numbering,
         sites:p.sites.filter(s=>sites.has(s.site)),
         entries:a.mode==='tier3'?(a.entries||[]).map(e=>({channel:e.channel,role:e.control?'control':'traffic',sites:e.sites,rx_hz:e.rx,tx_hz:e.tx,cc:e.cc,tx_source:e.tx_source,origins:e.origins})):(a.carriers||[]).flatMap(c=>c.mappings),
         talkgroups:tg,contacts:a.identifiers?.radios||[],

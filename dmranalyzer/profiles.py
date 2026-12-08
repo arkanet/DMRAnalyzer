@@ -11,7 +11,8 @@ def make_profiles(data):
         trunk = tier3 or protocol in ('CAPACITY_PLUS', 'CONNECT_PLUS')
         rows = net.get('census', {}).get('all', [])
         profiles.append({
-            'key': net['key'], 'model': net['model'], 'network_id': net['network'],
+            'key': net['key'], 'model': net['model'], 'network_id': net['network'] if isinstance(net['network'], int) and protocol != 'CAPACITY_PLUS' else None,
+            'capture_group': net['network'] if protocol == 'CAPACITY_PLUS' else None,
             'detected_name': net.get('name') or (f"{net['model']} NET {net['network']}" if tier3 else net['key'].replace(':', ' ')),
             'brand': net['brand'], 'protocol': protocol,
             'network_kind': 'inventory' if net.get('inventory_only') else 'trunk' if trunk else 'conventional',

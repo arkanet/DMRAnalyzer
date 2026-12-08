@@ -41,4 +41,6 @@ class ProfileTests(unittest.TestCase):
             self.assertFalse(nets['CAPACITY_PLUS']['native_radiofoundry_trunk'])
             self.assertFalse(nets['CONNECT_PLUS']['native_radiofoundry_trunk'])
             self.assertEqual(nets['CAPACITY_PLUS']['channel_numbering'],'LSN')
+            self.assertIsNone(nets['CAPACITY_PLUS']['network_id'])
+            self.assertTrue(nets['CAPACITY_PLUS']['capture_group'].startswith('FILE-'))
             self.assertEqual(nets['CONNECT_PLUS']['channel_numbering'],'LCN')

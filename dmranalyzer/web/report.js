@@ -296,7 +296,7 @@ function configureCodeplug(){
       });
       refresh();
     });
-    if(rows.length)choices.append(table(['Sito / Usa','Tipo','LCN','RX MHz','TX MHz','Color Code','Origine CC',...(support.mode==='conventional'?['Slot RX']:[])],rows));
+    if(rows.length)choices.append(table(['Sito / Usa','Tipo',support.trunk?support.numbering:'LCN','RX MHz','TX MHz','Color Code','Origine CC',...(support.mode==='conventional'?['Slot RX']:[])],rows));
     else choices.append(node('p','Nessun canale di sito disponibile.',{className:'form-note'}));
     box.append(choices);
     const addControls=node('div',undefined,{className:'controls'}),addSite=node('select',undefined,{id:'cp-add-site-'+i});
