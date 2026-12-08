@@ -40,7 +40,29 @@ convenzionale / Tier II candidato**, separate per frequenza e CC. L’assenza di
 segnalazione trunk in una cattura non dimostra l’architettura dell’impianto; il
 programma non inventa un NET per un ripetitore convenzionale.
 
-## Tabella completa, whitelist e firmware (0.10.0)
+## Controlli senza blocchi e reti trunk MOTOTRBO (0.11.0)
+
+L’export e la fusione conservano anche più di quattro controlli per sistema.
+**Tutti gli LCN in un unico sistema (formato editor)** è ora il default: nessuna
+suddivisione obbligatoria. Il firmware corrente cerca ancora quattro controlli
+nelle prime otto mappature; gli altri restano salvati, con elenco e avviso separati.
+La strategia automatica o i profili restano scelte volontarie per adattarsi al firmware.
+
+Capacity Max, Capacity Plus e Connect Plus sono classificati come reti **trunk**
+e dispongono dello stesso catalogo esportabile **Reti trunk JSON**. Conserva nome,
+identità, siti/neighbor, numerazione originale, ruoli editabili, RX/TX/CC, TG, liste
+TG e contatti. È incluso come `Trunk_Networks.json` anche nei pacchetti di fusione.
+I ruoli Capacity Plus sono rest/riferimento e traffico, con numeri LSN; Connect Plus
+usa controllo/traffico e LCN; Tier III/Capacity Max usa LPCN. Nessuna conversione
+implicita fra slot e portanti.
+
+**RadioFoundry attuale esegue Capacity Max tramite Tier III, ma non offre tipi trunk
+nativi Capacity Plus o Connect Plus.** Per questi due protocolli il codeplug RF
+continua a fornire canali fissi, zona e contatti/TGL, mentre il catalogo conserva
+la rete trunk completa. Non è inseguimento trunk; non viene creata una falsa rete
+Tier III. [Fonti e capacità del target](docs/RADIOFOUNDRY_LIMITS.md).
+
+## Tabella completa, whitelist e firmware
 
 **Tutti gli LCN in un unico sistema (formato editor)** salva tutte le mappature
 selezionate senza dividerle dopo l’ottava. Il limite del formato è **256 voci di
@@ -69,8 +91,8 @@ piano valido. La verifica e la guida Markdown mostrano i valori effettivi.
 ## Piano e profili compatibili con il firmware
 
 
-Nel rapporto, **Adattamento ai limiti** propone **Automatico: piano, poi profili
-manuali**. Se un piano RX acquisito o confermato manualmente è applicabile e hai
+Nel rapporto, **Adattamento ai limiti** permette anche **Automatico: piano, poi
+profili manuali**. Se un piano RX acquisito o confermato manualmente è applicabile e hai
 accettato i dati provvisori, un solo sistema può risolvere più di otto LCN tramite
 formula. I controlli restano espliciti; ogni CC, RX o TX incompatibile resta
 un’eccezione in tabella. Non vengono eliminati canali per rientrare nel limite.
