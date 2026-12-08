@@ -17,7 +17,8 @@ def make_profiles(data):
             'brand': net['brand'], 'protocol': protocol,
             'network_kind': 'inventory' if net.get('inventory_only') else 'trunk' if trunk else 'conventional',
             'native_radiofoundry_trunk': tier3,
-            'channel_numbering': 'LPCN' if tier3 else 'LSN' if protocol == 'CAPACITY_PLUS' else 'LCN' if trunk else None, 'verified_topology': tier3,
+            'native_channel_numbering': 'LSN' if protocol in ('CAPACITY_PLUS','CONNECT_PLUS') else None,
+            'channel_numbering': 'LPCN' if tier3 else 'LCN' if trunk else None, 'verified_topology': tier3,
             'sites': [{**n, 'neighbors': [e for e in net['edges'] if e['source']==n['site']],
                        'talkgroups': [r['id'] for r in rows if r['kind']=='talkgroup' and n['site'] in r['sites']],
                        'radio_ids': [r['id'] for r in rows if r['kind']=='radio' and n['site'] in r['sites']]}
