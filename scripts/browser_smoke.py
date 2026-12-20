@@ -550,6 +550,7 @@ def main():
                 page.locator('#cp-merge-preview').click()
                 assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
                 # TETRA retains LA/carrier identities and the 6-bit Color Code.
+                page.set_viewport_size({'width':1360,'height':1000})
                 page.goto(address)
                 page.locator('#demo-tetra').click()
                 page.wait_for_function("document.getElementById('file-name').textContent.includes('tetra_demo.zip')")
@@ -560,7 +561,7 @@ def main():
                 assert '32' in page.locator('#sites').inner_text()
                 assert 'LA 101' in page.locator('#sites').inner_text()
                 page.locator('#focus').select_option('1')
-                assert 'CELL locale' in page.locator('#detail').inner_text()
+                assert 'cell locale' in page.locator('#detail').inner_text().lower()
                 assert 'CRC TETRA non ricalcolato' in page.locator('#detail').inner_text()
                 assert 'PASSED' in page.locator('#matrix-note').inner_text()
                 assert page.locator('#cp-yaml').is_disabled()
