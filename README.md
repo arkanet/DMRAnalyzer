@@ -1,6 +1,6 @@
 # DMRAnalyzer
 
-Analizzatore locale dei log **SDRTrunk DMR Tier III e MOTOTRBO**. Carica uno ZIP o un log,
+Analizzatore locale dei log **SDRTrunk DMR Tier III, MOTOTRBO e TETRA V+D**. Carica uno ZIP o un log,
 controlla la rete e scarica il rapporto completo. L'interfaccia e i rapporti sono
 in italiano; il programma usa soltanto la libreria standard di Python.
 
@@ -8,6 +8,7 @@ in italiano; il programma usa soltanto la libreria standard di Python.
 
 | Famiglia | Supporto |
 | --- | --- |
+| TETRA V+D | SYNC/SYSINFO ripetute, MCC/MNC, LA, portanti, CC a 6 bit, servizi, Neighbor e CSV dedicati |
 | Hytera / Tier III standard | ALOHA e SLC verificati, Neighbor, grant e piani; profilo Hytera sperimentale |
 | MOTOTRBO Capacity Max | ALOHA/SLC, RAS correlato, Neighbor ETSI/logger, Open System/Advantage |
 | DMR convenzionale / Tier II candidato | Portanti locali per frequenza e CC, TG/ID, canali TS1/TS2 |
@@ -17,6 +18,18 @@ in italiano; il programma usa soltanto la libreria standard di Python.
 Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
+
+## TETRA (0.12.0)
+
+Carica i log TETRA SDRTrunk, oppure prova **Esempio TETRA**. Il rapporto distingue
+LA e portante, conserva il CELL Neighbor locale alla sorgente e non unisce celle
+che riutilizzano la stessa frequenza. Grafo, matrice, struttura TXT, CSV dedicati
+e censimento ISSI/GSSI/SSI sono consultabili offline.
+
+Il PASSED del logger non viene presentato come CRC TETRA ricalcolato. Le traduzioni
+Neighbor ereditano banda/offset della sorgente solo come previsione esplicita;
+TX e campi non acquisiti rimangono sconosciuti. I sistemi TETRA non vengono
+convertiti in codeplug DMR. Dettagli, limiti e riferimenti ETSI: [Supporto TETRA](docs/TETRA.md).
 
 ## Riconoscimento e interpolazione (0.8.0)
 

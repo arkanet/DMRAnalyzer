@@ -100,3 +100,22 @@ def make_motorola_demo():
         lines += [line("CC:3 CSBK CON+ VOICE CHANNEL USER", csbk(3, 6, [(64, 5, 31)]))]
         archive.writestr("conplus_461500000_Hz_demo.log", "\n".join(lines))
     return result.getvalue()
+
+
+def make_tetra_demo():
+    """Rendered, synthetic V+D broadcasts; no subscriber or key material."""
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for la, carrier, cc, other_la, other_carrier in ((101,2436,32,102,2448),(102,2448,40,101,2436)):
+            hz = 400_000_000 + carrier*25000
+            rows = []
+            for i in range(4):
+                stamp=f'20260101 1200{i:02d},PASSED,'
+                rows += [stamp+f'TS1 FN1 SYNC CC:{cc} TN:1 FN:1 MN:1 MCC:222 MNC:24 CELL LOAD:LOW',
+                         stamp+f'TS1 FN2 SYSINFO MAIN CARRIER:{carrier} FREQUENCY:{hz/1e6:.5f} MHz LA:{la} SERVICES:[VOICE, PACKET DATA]',
+                         stamp+f'TS1 FN3 D-NWRK-BROADCAST SSI:16777215 NEIGHBOURS:[CELL:1 CARRIER:{other_carrier} LOAD:LOW LA:{other_la}][CELL:2 CARRIER:2500 LOAD:LOW LA:103]']
+            archive.writestr(f'synthetic_{hz}_Hz_decoded_messages.log','\n'.join(rows)+'\n')
+        archive.writestr('synthetic_460900000_Hz_call_events.log',
+            'TIMESTAMP,DURATION_MS,PROTOCOL,EVENT,FROM,TO,CHANNEL_NUMBER,FREQUENCY,TIMESLOT,DETAILS,EVENT_ID\n'
+            '2026:01:01:12:00:01,1000,TETRA,Group Call,1234,88,,460.900000,TS:1,GSSI:88,1\n')
+    return result.getvalue()

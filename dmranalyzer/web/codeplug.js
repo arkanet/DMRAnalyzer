@@ -66,6 +66,7 @@ globalThis.DMRCodeplug=(()=>{
     let reason='';
     if(protocol==='TIER_II')reason='Portante DMR convenzionale / Tier II candidata: export RX per frequenza e CC, senza inventare NET o collegamenti con altre portanti.';
     else if(family)reason=family+': export come canali DMR convenzionali RX, con zona e TG della rete. Nessun inseguimento trunking, registrazione o roaming '+family+'.';
+    else if(protocol==='TETRA')reason='TETRA: esportazione del profilo JSON disponibile; il target RadioFoundry DMR non supporta sistemi TETRA.';
     else if(protocol==='INVENTORY')reason='Inventario senza topologia Tier III verificata: esportazione RadioFoundry Tier III non disponibile. Il profilo JSON resta esportabile.';
     else if(!tier3)reason='Protocollo '+protocol+' non supportato dall’esportatore RadioFoundry Tier III. Il profilo JSON resta esportabile.';
     else if(!supported)reason='Identità o topologia Tier III non verificata: completa l’analisi dei messaggi prima dell’export RadioFoundry. Il profilo JSON resta esportabile.';

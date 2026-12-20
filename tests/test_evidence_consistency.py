@@ -88,5 +88,5 @@ class EvidenceConsistencyTests(unittest.TestCase):
         nets=[{'model':'SMALL','nodes':[{},{}]}, {'model':'CAPACITY_PLUS','nodes':[{}]},
               {'model':'TIER_II','protocol':'TIER_II','nodes':[{}]},
               {'model':'UNASSIGNED','inventory_only':True,'nodes':[]}]
-        self.assertEqual(network_counts(nets),{'tier3_networks':1,'tier3_sites':2,'motorola_groups':1,
+        self.assertEqual(network_counts(nets),{'tetra_networks':0,'tetra_cells':0,'tetra_neighbor_observations':0,'tier3_networks':1,'tier3_sites':2,'motorola_groups':1,
           'motorola_sites':1,'conventional_carriers':1,'inventory_groups':1})

@@ -15,7 +15,7 @@ import zipfile
 
 from . import __version__
 from .mototrbo import FileCollector, build_networks, capmax_updates
-from . import census
+from . import census, tetra
 from .recognition import FileEvidence, dominant as dominant_value, tier2_network, correlate_identifiers
 from .errors import AnalysisError
 
@@ -171,6 +171,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
     motorola_unverified = []
     census_files, census_contexts = [], {}
     extra_files, extra_results = [], []
+    tetra_files = []
     excluded = collections.Counter()
     excluded_examples, protected, grant_checks = [], {}, collections.Counter()
     expected_bytes = 0
@@ -190,6 +191,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             motorola = FileCollector(name, inv["frequency_hz"], options.get("capacity_plus_group"))
             identifiers = census.FileCensus(name, inv["frequency_hz"])
             census_files.append(identifiers)
+            tetra_file = tetra.FileCollector(name, inv["frequency_hz"])
+            tetra_files.append(tetra_file)
             extra = FileEvidence(name, inv["frequency_hz"])
             extra_files.append(extra)
             with opener() as stream:
@@ -206,8 +209,11 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         event_types[row.get("EVENT", "Unknown")] += 1
                         if row.get("EVENT_ID"):
                             ids.add(row["EVENT_ID"])
-                        identifiers.event(row, reader.line_num)
+                        if not tetra_file.event(row, reader.line_num):
+                            identifiers.event(row, reader.line_num)
                     inv.update(event_rows=sum(event_types.values()), event_types=dict(event_types), unique_event_ids=len(ids))
+                    if tetra_file.has_tetra:
+                        inv["protocol"] = "TETRA"
                     inventories.append(inv)
                     continue
                 for line_no, line in enumerate(_prepend(first_line, iterator), 1):
@@ -220,6 +226,9 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     inv["last"] = line[:15]
                     if "SYNC LOSS" in line:
                         inv["sync_loss"] += 1
+                        tetra_file.feed(line, line_no, stamp[1])
+                        continue
+                    if tetra_file.feed(line, line_no, stamp[1]):
                         continue
                     extra.feed(line, line_no, stamp[1], crc_valid)
                     motorola.feed(line, line_no, stamp[1], crc_valid)
@@ -310,6 +319,8 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                             entry = grants_local.setdefault((channel, "standard_grant"), {"channel": channel, "kind": "standard_grant", "count": 0, "example": evidence})
                             entry["count"] += 1
             inventories.append(inv)
+            if tetra_file.has_tetra:
+                inv["protocol"] = "TETRA"
             motorola_result = motorola.finish()
             excluded.update(motorola.excluded)
             motorola_unverified.extend(motorola.unverified.values())
@@ -357,7 +368,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                     continue
             total = sum(identities.values())
             if not identities:
-                if not motorola_result:
+                if not motorola_result and not tetra_file.has_tetra:
                     excluded["files_without_confirmed_aloha"] += 1
                 continue
             ident, count = identities.most_common(1)[0]
@@ -383,8 +394,9 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
             for entry in grants_local.values():
                 standard_grants.append({**entry, "source_identity": ident})
 
-    if not observed and not motorola_observed and not any(f.entries for f in census_files) and not any(f.dmr >= 3 for f in extra_files):
-        raise AnalysisError("Nessun controllo o sito identificato con almeno 3 messaggi coerenti e CRC valido (ALOHA Tier III, SLC Connect Plus/Capacity Plus o Neighbor Capacity Plus). Carica i decoded_messages con MSG grezzi, non soltanto call_events.")
+    tetra_networks, tetra_diagnostics = tetra.build_networks(tetra_files)
+    if not tetra_networks and not observed and not motorola_observed and not any(f.entries for f in census_files) and not any(f.dmr >= 3 for f in extra_files):
+        raise AnalysisError("Nessun controllo o sito identificato con almeno 3 messaggi coerenti e CRC valido (ALOHA Tier III, SLC Connect Plus/Capacity Plus o Neighbor Capacity Plus). Per DMR carica decoded_messages con MSG grezzi; per TETRA servono SYNC/SYSINFO ripetuti. I soli call_events non verificano la topologia.")
     networks = []
     group_keys = sorted({o["identity"][:2] for o in observed})
     if options.get("plan") and len(group_keys) + len({o["identity"][:2] for o in motorola_observed}) > 1 and not options.get("plan_network"):
@@ -498,8 +510,9 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
         networks.append(tier2_network(hz, cc, count))
     correlate_identifiers(extra_results, extra_files, census_files, census_contexts)
     census.attach(networks, census_files, census_contexts, options, carrier_contexts)
+    networks.extend(tetra_networks)
     if not networks:
-        raise AnalysisError("Nessun controllo, sito o portante DMR riconoscibile con evidenze sufficienti.")
+        raise AnalysisError("Nessun controllo, sito o portante DMR/TETRA riconoscibile con evidenze sufficienti.")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else _digest(stream)
     return {"schema_version": 3, "version": __version__, "input_name": pathlib.PurePosixPath(upload_name).name,
@@ -508,6 +521,7 @@ def analyze(path: pathlib.Path | str, options: dict | None = None, upload_name: 
                         "sites": sum(len(n["nodes"]) for n in networks), "edges": sum(len(n["edges"]) for n in networks),
                         "neighbor_crc_valid": sum(e.get("crc16_count", e["count"]) for n in networks for e in n["edges"])},
             "excluded": dict(excluded), "excluded_examples": excluded_examples,
+            "tetra_diagnostics": tetra_diagnostics,
             "identifier_diagnostics": [{"file": f.name, "ignored": dict(f.ignored)} for f in census_files if f.ignored],
             "grant_crc_checks": [{"crc": k[0], "decoder_status": k[1], "count": v} for k, v in sorted(grant_checks.items())],
             "protected_or_vendor_grants": list(protected.values()), "motorola_unverified": motorola_unverified}
@@ -528,7 +542,10 @@ def _digest(stream):
 def network_counts(networks):
     tier3 = [n for n in networks if n['model'] in MODELS and not n.get('inventory_only')]
     motorola = [n for n in networks if n['model'] in ('CAPACITY_PLUS', 'CONNECT_PLUS') and not n.get('inventory_only')]
-    return {'tier3_networks': len(tier3), 'tier3_sites': sum(len(n['nodes']) for n in tier3),
+    return {'tetra_networks': sum(n.get('protocol') == 'TETRA' for n in networks),
+            'tetra_cells': sum(len(n['nodes']) for n in networks if n.get('protocol') == 'TETRA'),
+            'tetra_neighbor_observations': sum(e['count'] for n in networks if n.get('protocol') == 'TETRA' for e in n['edges']),
+            'tier3_networks': len(tier3), 'tier3_sites': sum(len(n['nodes']) for n in tier3),
             'motorola_groups': len(motorola), 'motorola_sites': sum(len(n['nodes']) for n in motorola),
             'conventional_carriers': sum(n.get('protocol') == 'TIER_II' for n in networks),
             'inventory_groups': sum(bool(n.get('inventory_only')) for n in networks)}

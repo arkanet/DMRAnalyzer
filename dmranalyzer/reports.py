@@ -22,10 +22,12 @@ def csv_text(fields, records):
 
 def exports(data):
     sites, neighbors, channels = [], [], []
+    tetra_cells, tetra_neighbors, tetra_events = [], [], []
     identifier_rows = {"radio": [], "talkgroup": [], "destination": []}
     lines = ["DMRAnalyzer - struttura delle reti", "Input: " + data["input_name"],
              "SHA256: " + data["input_sha256"], "",
-             "[R] = frequenza di cattura e identita da messaggi ripetuti con CRC valido (ALOHA / SLC / Neighbor Cap+).",
+             "DMR [R] = frequenza di cattura e identita da messaggi ripetuti con CRC valido (ALOHA / SLC / Neighbor Cap+).",
+             "TETRA [R] = identita SYNC/SYSINFO ripetuta su frequenza ricevuta; PASSED del logger, CRC non ricalcolabile dai blocchi mancanti.",
              "[P] = frequenza prevista dal piano o inserita nella mappa manuale. [U] = frequenza non determinata.",
              "LCN* = ricostruzione candidata da piano/correlazione; [R] NON certifica il valore LPCN.",
              "Archi = annunci diretti Neighbor, non collegamenti fisici o visibilita RF.",
@@ -34,7 +36,7 @@ def exports(data):
     if 'tier3_networks' in summary:
         lines += [f"Reti Tier III: {summary['tier3_networks']} | Siti Tier III: {summary['tier3_sites']} | "
                   f"Gruppi MOTOTRBO: {summary['motorola_groups']} | Portanti locali candidate: {summary['conventional_carriers']} | "
-                  f"Inventari senza topologia: {summary['inventory_groups']}", ""]
+                  f"Inventari senza topologia: {summary['inventory_groups']} | Reti TETRA: {summary.get('tetra_networks',0)} | Celle TETRA: {summary.get('tetra_cells',0)}", ""]
     for net in data["networks"]:
         heading = "Gruppo utente/cattura" if net["model"] == "CAPACITY_PLUS" else "Network"
         lines += [f"{heading} {net['network']} - {net['model']}", "    Chiave: " + net["key"],
@@ -48,6 +50,21 @@ def exports(data):
             lines.append(f"    Piano: RX Hz = {p['base_hz']} + (LCN - {p['first_lcn']}) * {p['step_hz']}")
         index = {n["site"]: n for n in net["nodes"]}
         for n in net["nodes"]:
+            if net.get('protocol') == 'TETRA':
+                lines += ['', '    Cella: '+n['site_label'], '        Chiave: '+n['site_key'],
+                    f"        MCC:{n['mcc']} MNC:{n['mnc']} LA:{n['la'] if n['la'] is not None else '?'} | Portante:{n['carrier'] if n['carrier'] is not None else '?'} | Freq. {n['freq_mhz']} MHz [{n['tag']}]",
+                    f"        Color Code TETRA (6 bit): {n['cc'] if n['cc'] is not None else '?'} | SYNC:{n['sync_count']} SYSINFO:{n['sysinfo_count']}",
+                    '        Integrita: '+n['integrity'], '        Servizi: '+(', '.join(n['services']) or 'non acquisiti'),
+                    '        Neighbor annunciati:']
+                local_edges = [e for e in net['edges'] if e['source'] == n['site']]
+                if not local_edges:lines.append('            Non acquisiti')
+                for e in local_edges:
+                    dst=index[e['destination']]; ev=e['evidence'][0]
+                    lines.append(f"            Neighbor: MCC:{dst['mcc']} MNC:{dst['mnc']} LA:{dst['la']} Portante:{dst['carrier']} Freq. {e['freq_mhz']} MHz [{e['tag']}] | CELL locale:{'/'.join(map(str,e['local_cell_ids']))} | Osservazioni:{e['count']}")
+                    lines.append('                Origine frequenza: '+e['frequency_origin']+' | Evidenza: '+ev['file']+':'+str(ev['line']))
+                    tetra_neighbors.append((net['key'],n['site_key'],dst['site_key'],n['la'],dst['mcc'],dst['mnc'],dst['la'],e['carrier'],e['freq_mhz'],e['tag'],','.join(map(str,e['local_cell_ids'])),e['count'],e['frequency_origin'],e['integrity'],ev['file'],ev['line']))
+                tetra_cells.append((net['key'],n['site_key'],n['mcc'],n['mnc'],n['la'],n['carrier'],n['freq_mhz'],n['tag'],n['cc'],n['sysinfo_count'],n['sync_count'],','.join(n['services']),n['integrity']))
+                continue
             label = "LCN*" if n["channel_status"] == "candidate" else "LCN"
             channel = str(n["channel"]) if n["channel"] is not None else "non determinato"
             lines += ["", f"    Site {n['site']}", f"        {label}: {channel} | Freq. {n['freq_mhz']} MHz [{n['tag']}]",
@@ -86,7 +103,7 @@ def exports(data):
                 lines.append("            Traffico: nessun canale confermato da correlazione grant/RF")
             sites.append((net["key"], n["site"], n["channel"] if n["channel"] is not None else "", n["channel_status"], n["freq_mhz"], n["tag"],
                           n["cc"] if n["cc"] is not None else "", ",".join(map(str, n["announced_by"])), ",".join(map(str, n["outgoing"]))))
-        for e in net["edges"]:
+        for e in ([] if net.get("protocol") == "TETRA" else net["edges"]):
             evidence = e["evidence"][0]
             neighbors.append((net["key"], e["source"], e["destination"], e["channel"] if e["channel"] is not None else "", e["freq_mhz"], e["tag"], e.get("crc16_count", e["count"]),
                               "/".join(map(str, e["native_channels"])), "/".join(e["p2"]), evidence.get("file", ""), evidence.get("line", ""), evidence.get("raw", ""),
@@ -97,16 +114,22 @@ def exports(data):
             channels.append((net["key"], t["site"], t["channel"], t.get("lsn", ""),
                              t.get("timeslot", "/".join(map(str, t.get("timeslots", [])))), t.get("role", "traffic"),
                              t["freq_mhz"], t["tag"], t["count"], t["status"], evidence.get("file", ""), evidence.get("line", ""), evidence.get("raw", "")))
+        if net.get('protocol') == 'TETRA':
+            lines += ['', '    EVENTI LOGGER (righe, non chiamate distinte)']
+            for kind, amount in sorted(net['tetra']['event_types'].items()):
+                lines.append(f'        {kind}: {amount}')
+                tetra_events.append((net['key'],kind,amount,'logger_event_unverified'))
+            lines.append('    Eventi distinti per file: '+str(net['tetra']['unique_events_per_file']))
         census = net.get("census", {})
         lines += ["", "    IDENTIFICATIVI - ALL (un identificativo per rete)"]
         for warning in census.get("warnings", []):
             lines.append("        Nota: " + warning)
-        views = [("ALL", census.get("all", [])), *[("Site " + s if s != "unknown" else "Site non attribuito", records) for s, records in census.get("by_site", {}).items()]]
+        views = [("ALL", census.get("all", [])), *[(index.get(int(s),{}).get("site_label", "Site "+s) if net.get("protocol")=="TETRA" and s.isdigit() else "Site " + s if s != "unknown" else "Site non attribuito", records) for s, records in census.get("by_site", {}).items()]]
         for scope, records in views:
             if scope != "ALL":
                 lines += ["", "    IDENTIFICATIVI - " + scope]
             for r in records:
-                site_names = ",".join("?" if s is None else str(s) for s in r["sites"])
+                site_names = ",".join("?" if s is None else index.get(s,{}).get("site_label",str(s)) if net.get("protocol")=="TETRA" else str(s) for s in r["sites"])
                 peers = ",".join(f"{p['kind']}:{p['id']}" for p in r["peers"])
                 evidence = r["evidence"][0]
                 lines.append(f"        {r['kind']} ID:{r['id']} ({r['hex']}) | {r['classification']} {r['label']} | siti:{site_names} | osservazioni:{r['observations']} | eventi/file:{r['event_records']}")
@@ -132,7 +155,7 @@ def exports(data):
     lines += ["", "ESCLUSIONI", json.dumps(data["excluded"], ensure_ascii=False), "", "GRANT CON MSG: VERIFICA CRC", json.dumps(data["grant_crc_checks"], ensure_ascii=False)]
     fields = ("Rete", "Vista", "ID", "Hex", "Classificazione", "Etichetta", "Origine_classificazione", "Siti", "Osservazioni", "Eventi_distinti_per_file",
               "Prima_osservazione", "Ultima_osservazione", "Ruoli", "LCN", "TS", "RX_MHz", "Corrispondenti", "Fonti", "Attribuzione", "File_evidenza", "Riga")
-    return {
+    result = {
         "Rete.txt": "\n".join(lines) + "\n",
         "Siti.csv": csv_text(("Rete", "Site", "LCN", "Stato_LCN", "RX_MHz", "Tag", "CC", "Annunciato_da", "Neighbor_in_uscita"), sites),
         "Neighbor.csv": csv_text(("Rete", "Sorgente", "Neighbor", "LCN", "RX_MHz", "Tag", "CRC_validi", "LCN_nativi", "P2", "File_evidenza", "Riga", "MSG", "Rest_LSN", "Osservazioni", "Integrita"), neighbors),
@@ -143,6 +166,13 @@ def exports(data):
         "Network_Profile.json": json.dumps(make_profiles(data), ensure_ascii=False, indent=2) + "\n",
         "Evidenze.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n",
     }
+    if tetra_cells:
+        result.update({
+            'TETRA_Celle.csv': csv_text(('Rete','Chiave_cella','MCC','MNC','LA','Portante','RX_MHz','Tag','CC_6bit','SYSINFO','SYNC','Servizi','Integrita'),tetra_cells),
+            'TETRA_Neighbor.csv': csv_text(('Rete','Sorgente','Destinazione','LA_sorgente','MCC_neighbor','MNC_neighbor','LA_neighbor','Portante','RX_MHz','Tag','CELL_locale_sorgente','Osservazioni','Origine_frequenza','Integrita','File','Riga'),tetra_neighbors),
+            'TETRA_Eventi.csv': csv_text(('Rete','Evento','Righe','Integrita'),tetra_events),
+        })
+    return result
 
 
 def mhz_string(hz):

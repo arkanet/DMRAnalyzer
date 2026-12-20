@@ -356,3 +356,11 @@ test('Motorola original LSN and slot survive carrier grouping and manual LCN edi
   assert.deepEqual(n,before);
  }
 });
+
+test('TETRA cannot be converted to DMR by manual channel data',()=>{
+  const n={...network(),key:'TETRA:222-24',model:'TETRA',protocol:'TETRA',mcc:222,mnc:24,verified_topology:false};
+  const support=CP.targetSupport(n);
+  assert.equal(support.supported,false);assert.equal(support.tier3,false);
+  const result=run(n,{allowProvisional:true,weakIdentifiers:true});
+  assert.equal(result.ready,false);assert.ok(result.errors.some(e=>e.includes('TETRA')));
+});

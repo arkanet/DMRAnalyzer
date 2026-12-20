@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dmranalyzer"
-version = "0.11.1"
-description = "Analizzatore locale dei log SDRTrunk DMR Tier III e MOTOTRBO"
+version = "0.12.0"
+description = "Analizzatore locale dei log SDRTrunk DMR Tier III, MOTOTRBO e TETRA"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}

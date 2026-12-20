@@ -1,3 +1,21 @@
+# DMRAnalyzer 0.12.0
+
+Riconoscimento automatico TETRA V+D dai log SDRTrunk, anche in archivi misti DMR/TETRA.
+
+- Ricostruisce reti MCC/MNC, celle LA/portante, Color Code a 6 bit e servizi SYSINFO.
+- Ricostruisce Neighbor diretti preservando il CELL locale alla sorgente; mantiene
+  distinte celle con frequenze riutilizzate e catture SYNC prive di LA.
+- Aggiunge viste interattive, matrice, eventi e censimento ISSI/GSSI/SSI in ALL/per cella.
+- Esporta CSV TETRA dedicati, TXT con rientri, profili/evidenze JSON e ZIP/HTML offline.
+- Distingue PASSED del logger da CRC ricalcolato e traduzioni frequenza condizionate.
+  Esclude indirizzi MAC cifrati dal censimento; non interpreta payload protetti.
+- Aggiunge demo sintetica e test di regressione DMR, TETRA e protocolli misti.
+- TETRA resta separato dall'esportatore codeplug RadioFoundry DMR.
+
+Riferimenti e limiti del formato: docs/TETRA.md.
+
+---
+
 # DMRAnalyzer 0.11.1
 
 Correzione del catalogo Motorola: LCN di portante, LSN e timeslot restano distinti.

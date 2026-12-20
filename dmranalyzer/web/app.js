@@ -28,18 +28,19 @@ function options() {
   }
   return out;
 }
-async function loadDemo(motorola) {
-  try { const response = await fetch(motorola ? '/demo-mototrbo.zip' : '/demo.zip'); if (!response.ok) throw Error(); showFile(new File([await response.blob()], motorola ? 'DMRAnalyzer_mototrbo_demo.zip' : 'DMRAnalyzer_demo.zip', {type:'application/zip'})); }
+async function loadDemo(motorola, tetra=false) {
+  try { const response = await fetch(tetra ? '/demo-tetra.zip' : motorola ? '/demo-mototrbo.zip' : '/demo.zip'); if (!response.ok) throw Error(); showFile(new File([await response.blob()], tetra ? 'DMRAnalyzer_tetra_demo.zip' : motorola ? 'DMRAnalyzer_mototrbo_demo.zip' : 'DMRAnalyzer_demo.zip', {type:'application/zip'})); }
   catch { fail('Esempio non disponibile. Riprova dopo aver riavviato il server.'); }
 }
 $('demo').addEventListener('click',()=>loadDemo(false));
+$('demo-tetra').addEventListener('click',()=>loadDemo(false,true));
 $('demo-mototrbo').addEventListener('click',()=>loadDemo(true));
 $('upload-form').addEventListener('submit', event => {
   event.preventDefault();
   if (!chosen) return fail('Seleziona prima uno ZIP o un log SDRTrunk.');
   if (chosen.size > 128 * 1048576) return fail('Il file supera 128 MiB. Comprimi i log in uno ZIP o suddividi la cattura.');
   if (!/\.(zip|log|txt)$/i.test(chosen.name)) return fail('Formato non supportato: scegli .zip, .log o .txt.');
-  $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = true;
+  $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = $('demo-tetra').disabled = true;
   $('error').hidden = true; $('progress').hidden = false; $('progress').value = 0;
   $('status').textContent = 'Caricamento sul server locale…';
   const request = new XMLHttpRequest();
@@ -48,8 +49,8 @@ $('upload-form').addEventListener('submit', event => {
   request.setRequestHeader('X-Upload-Name', encodeURIComponent(chosen.name));
   request.setRequestHeader('X-Analysis-Options', JSON.stringify(options()).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
   request.upload.onprogress = event => { if (event.lengthComputable) $('progress').value = event.loaded / event.total * 100; };
-  request.upload.onload = () => { $('progress').removeAttribute('value'); $('status').textContent = 'Analisi dei messaggi e controllo CRC in corso…'; };
-  const done = () => { $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = false; $('progress').hidden = true; $('status').textContent = ''; };
+  request.upload.onload = () => { $('progress').removeAttribute('value'); $('status').textContent = 'Riconoscimento DMR/TETRA e analisi delle evidenze in corso…'; };
+  const done = () => { $('analyze').disabled = $('demo').disabled = $('demo-mototrbo').disabled = $('demo-tetra').disabled = false; $('progress').hidden = true; $('status').textContent = ''; };
   request.onload = () => {
     done();
     let response;

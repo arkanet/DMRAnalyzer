@@ -549,6 +549,43 @@ def main():
                 page.wait_for_function('document.getElementById("cp-base-status").textContent.includes("Base pronta")')
                 page.locator('#cp-merge-preview').click()
                 assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                # TETRA retains LA/carrier identities and the 6-bit Color Code.
+                page.goto(address)
+                page.locator('#demo-tetra').click()
+                page.wait_for_function("document.getElementById('file-name').textContent.includes('tetra_demo.zip')")
+                page.locator('#analyze').click();page.wait_for_url('**/reports/*.html',timeout=30000)
+                assert 'MCC 222 / MNC 24' in page.locator('#title').inner_text()
+                assert page.locator('#sites tr').count()==3
+                assert page.locator('#tetra-panel').is_visible()
+                assert '32' in page.locator('#sites').inner_text()
+                assert 'LA 101' in page.locator('#sites').inner_text()
+                page.locator('#focus').select_option('1')
+                assert 'CELL locale' in page.locator('#detail').inner_text()
+                assert 'CRC TETRA non ricalcolato' in page.locator('#detail').inner_text()
+                assert 'PASSED' in page.locator('#matrix-note').inner_text()
+                assert page.locator('#cp-yaml').is_disabled()
+                assert page.locator('.cp-channel').count()==0
+                page.locator('#identifier-kind').select_option('talkgroup')
+                assert '88' in page.locator('#identifier-table').inner_text()
+                page.locator('#identifier-site').select_option('1')
+                assert page.locator('#identifier-table tbody tr').count()==1
+                with page.expect_download() as downloaded:page.locator('[data-download="TETRA_Neighbor.csv"]').click()
+                downloaded.value.save_as(str(out/'tetra-neighbor.csv'))
+                assert 'CELL_locale_sorgente' in (out/'tetra-neighbor.csv').read_text(encoding='utf-8-sig')
+                with page.expect_download() as downloaded:page.locator('#save-zip').click()
+                downloaded.value.save_as(str(out/'tetra-report.zip'))
+                with zipfile.ZipFile(out/'tetra-report.zip') as z:
+                    assert z.testzip() is None
+                    assert 'TETRA_Celle.csv' in z.namelist()
+                page.screenshot(path=str(out/'tetra-desktop.png'),full_page=True)
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(str(out/'tetra-offline.html'))
+                page.goto((out/'tetra-offline.html').as_uri())
+                assert 'MCC 222 / MNC 24' in page.locator('#title').inner_text()
+                assert page.locator('#tetra-panel').is_visible()
+                page.set_viewport_size({'width':390,'height':844})
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
+                page.screenshot(path=str(out/'tetra-mobile.png'),full_page=True)
                 assert not errors, errors
                 browser.close()
             print("Browser check passed: upload, topology and identifier filters, ALL/site, custom All Call, Unicode, pagination, downloads, ZIP CRC, offline HTML and mobile layout.")

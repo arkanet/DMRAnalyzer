@@ -24,33 +24,41 @@ function updateRecordLimits(){
 }
 function channel(n) { return n.channel === null ? '?' : String(n.channel) + (n.channel_status === 'candidate' ? '*' : ''); }
 function colorCode(n) { return n.cc == null ? (n.cc_status==='conflict'?'discordante':'non determinato') : String(n.cc)+(n.cc_status==='candidate'?' (proposto)':''); }
-function sourceNodes() { return current.nodes.filter(n => n.received); }
-function identityLabel(net) { return net.protocol==='TIER_II'?'Portante '+net.nodes[0].freq_mhz+' MHz CC '+net.nodes[0].cc:net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
+function isTetra(net=current){return net.protocol==='TETRA';}
+function siteName(value){const n=typeof value==='object'?value:current.nodes.find(n=>n.site===Number(value));return n?(isTetra()?n.site_label:'Site '+n.site):String(value);}
+function sourceNodes() { return current.nodes.filter(n => n.received || (isTetra() && n.identity_observed)); }
+function identityLabel(net) { return net.protocol==='TETRA'?'MCC '+net.mcc+' / MNC '+net.mnc:net.protocol==='TIER_II'?'Portante '+net.nodes[0].freq_mhz+' MHz CC '+net.nodes[0].cc:net.key==='UNASSIGNED'?'Non attribuiti':(net.model === 'CAPACITY_PLUS' ? 'Gruppo ' : 'NET ') + net.network + ' / ' + net.model + (net.inventory_only?' · dichiarata':''); }
 function chooseSite(value) { $('focus').value = String(value); drawGraph(value); details(value); if($('identifier-site').querySelector('option[value="'+value+'"]')){$('identifier-site').value=String(value);identifierPage=0;renderIdentifiers();} limitRecords($('detail'),value==='all'?sourceNodes().length:1);updateRecordLimits(); }
 function selectNetwork() {
   current = D.networks.find(n => n.key === $('network').value) || D.networks[0];
   $('title').textContent = current.brand + ' · ' + identityLabel(current);
   const cs=current.census?.summary||{};
-  const metrics = current.protocol==='TIER_II'?[[1,'portante locale candidata'],[current.nodes[0].cc,'Color Code ricevuto'],[cs.talkgroups||0,'TG censiti'],[cs.radio_ids||0,'radio ID in inventario']]:current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'annunci Neighbor (vedi integrità)']];
+  const metrics = isTetra()?[[current.nodes.filter(n=>n.la!==null).length,'identità di cella con LA'],[current.nodes.filter(n=>n.tag==='R').length,'catture identificate [R]'],[current.edges.length,'relazioni Neighbor dirette'],[count(current.tetra.unique_events_per_file),'eventi distinti per file']]:current.protocol==='TIER_II'?[[1,'portante locale candidata'],[current.nodes[0].cc,'Color Code ricevuto'],[cs.talkgroups||0,'TG censiti'],[cs.radio_ids||0,'radio ID in inventario']]:current.inventory_only?[[cs.radio_ids||0,'radio ID'],[cs.talkgroups||0,'talkgroup'],[cs.all_calls||0,'All Call rilevate'],[cs.unknown_destinations||0,'destinazioni incerte']]:[[current.nodes.length, 'siti censiti'], [current.nodes.filter(n => n.tag === 'R').length + ' [R]', 'siti su frequenza ricevuta'], [current.edges.length, 'annunci diretti fra siti'], [count(current.edges.reduce((a,e) => a+e.count, 0)), 'annunci Neighbor (vedi integrità)']];
   $('metrics').replaceChildren(...metrics.map(([value, label]) => { const card = node('div', undefined, {className:'metric'}); card.append(node('strong',value), node('span',label)); return card; }));
   $('warnings').replaceChildren(...current.warnings.map(w => node('div',w,{className:'notice'})));
   limitRecords($('warnings'),current.warnings.length);
-  $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option','Site '+n.site+' ['+n.tag+']',{value:String(n.site)})));
+  $('focus').replaceChildren(node('option','Tutti gli annunci',{value:'all'}), ...current.nodes.map(n => node('option',siteName(n)+' ['+n.tag+']',{value:String(n.site)})));
   const p = current.plan;
-  $('plan').textContent = p ? 'Piano ' + (p.origin === 'user' ? 'manuale' : 'inferito da ' + p.anchor_count + ' ancore') + ': RX MHz = ' + (p.base_hz/1e6).toFixed(5) + ' + (LCN − ' + p.first_lcn + ') × ' + (p.step_hz/1e6).toFixed(5) + '. Le frequenze non ricevute restano [P].' : 'Nessun piano coerente determinato: nessuna frequenza viene inventata per i canali non mappati.';
+  $('plan').textContent = isTetra()?'Portante TETRA: RX = banda × 100 MHz + portante × 25 kHz + offset. [P] usa banda/offset della sorgente se l’estensione non è stampata; TX non determinata.':p ? 'Piano ' + (p.origin === 'user' ? 'manuale' : 'inferito da ' + p.anchor_count + ' ancore') + ': RX MHz = ' + (p.base_hz/1e6).toFixed(5) + ' + (LCN − ' + p.first_lcn + ') × ' + (p.step_hz/1e6).toFixed(5) + '. Le frequenze non ricevute restano [P].' : 'Nessun piano coerente determinato: nessuna frequenza viene inventata per i canali non mappati.';
+  $('sites').closest('table').querySelectorAll('th')[0].textContent=isTetra()?'Cella (LA / portante)':'Site';
+  $('sites').closest('table').querySelectorAll('th')[1].textContent=isTetra()?'Portante principale':'LCN controllo / LCN*';
+  $('matrix-note').textContent=isTetra()?'Riga = sorgente osservata; colonna = Neighbor. Conteggio di record PASSED del logger, senza CRC ricalcolato. CELL è locale alla sorgente.':'Riga = sorgente ricevuta. Colonna = Neighbor. Il numero indica le osservazioni; la verifica CRC dipende dalla relativa evidenza. — significa non osservato.';
+  $('tetra-panel').hidden=!isTetra();
+  if(isTetra())renderTetra();
   configureIdentifiers();renderTable(); renderMatrix(); renderTraffic(); chooseSite('all');
 }
 function renderTable() {
   const filter = $('filter').value;
   $('sites').replaceChildren(...current.nodes.filter(n => filter === 'all' || n.tag === filter).map(n => {
     const row = node('tr'); row.dataset.site = String(n.site); row.tabIndex = 0;
-    [n.site, channel(n), n.freq_mhz, badge(n.tag), colorCode(n), n.announced_by.join(', ') || '—'].forEach(v => cell(row,v));
+    [siteName(n), channel(n), n.freq_mhz, badge(n.tag), colorCode(n), n.announced_by.map(siteName).join(', ') || '—'].forEach(v => cell(row,v));
     row.onclick = () => chooseSite(n.site); row.onkeydown = e => { if (e.key === 'Enter') chooseSite(n.site); }; return row;
   }));
   updateRecordLimits();
 }
 function details(value) {
   const box = $('detail'); box.replaceChildren();
+  if(isTetra()){tetraDetails(value,box);return;}
   if (value === 'all') {
     if(current.inventory_only){$('detail-title').textContent='Censimento senza topologia verificata';box.append(node('p','Gli identificativi sono consultabili qui sotto in vista ALL o per sito. Le associazioni dichiarate dall’utente non attestano un controllo ricevuto.'));return;}
     $('detail-title').textContent = 'Siti ricevuti';
@@ -69,8 +77,8 @@ function details(value) {
 }
 function renderMatrix() {
   if(!current.nodes.length){$('matrix').replaceChildren(node('p','Nessuna matrice Neighbor verificata per questo gruppo.'));limitRecords($('matrix'),0);return;}
-  const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>n.site)];
-  $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>['Site '+src.site,...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
+  const heads=['Sorgente ↓ / Neighbor →',...current.nodes.map(n=>isTetra()?'LA '+(n.la??'?')+' / C '+(n.carrier??'?'):n.site)];
+  $('matrix').replaceChildren(table(heads,sourceNodes().map(src=>[siteName(src),...current.nodes.map(dst=>{const edge=current.edges.find(e=>e.source===src.site&&e.destination===dst.site);return edge?count(edge.count):'—';})])));
   updateRecordLimits();
 }
 function channelOrigin(t) {
@@ -111,13 +119,15 @@ function drawGraph(value) {
     const x1=p.x+ux*29,y1=p.y+uy*29,x2=q.x-ux*35,y2=q.y-uy*35,cx=(x1+x2)/2-uy*20,cy=(y1+y2)/2+ux*20;
     const active=value!=='all'&&e.source===Number(value);
     const path=s('path',{d:'M'+x1+' '+y1+' Q'+cx+' '+cy+' '+x2+' '+y2,fill:'none',stroke:active?'#ffbb70':'#8fa6b6','stroke-opacity':value==='all'?'.30':'.90','stroke-width':active?'2.5':'1.4','marker-end':'url(#arrow)'});
-    const title=s('title');title.textContent='Site '+e.source+' annuncia Site '+e.destination+' · '+count(e.count)+' messaggi validi';path.append(title);svg.append(path);
+    const title=s('title');title.textContent=siteName(e.source)+' annuncia '+siteName(e.destination)+' · '+count(e.count)+' osservazioni';path.append(title);svg.append(path);
   });
   visible.forEach(n=>{
     const p=pos.get(n.site),color=n.tag==='R'?'#ffbb70':n.tag==='P'?'#8cc9df':'#aebfc9';
-    const group=s('g',{class:'node',tabindex:'0',role:'button','aria-label':'Site '+n.site+' '+n.freq_mhz+' MHz'});
+    const group=s('g',{class:'node',tabindex:'0',role:'button','aria-label':siteName(n)+' '+n.freq_mhz+' MHz'});
     group.append(s('circle',{cx:p.x,cy:p.y,r:29,fill:'#19252f',stroke:color,'stroke-width':Number(value)===n.site?4:2}));
-    const label=s('text',{x:p.x,y:p.y+2,fill:'#e9f1f5','text-anchor':'middle','font-size':17,'font-weight':700});label.textContent=n.site;
+    const label=s('text',{x:p.x,y:p.y+2,fill:'#e9f1f5','text-anchor':'middle','font-size':17,'font-weight':700});label.textContent=isTetra()?(n.la??'?'):n.site;
+    if(isTetra())label.setAttribute('font-size','12');
+    const title=s('title');title.textContent=siteName(n)+' · '+n.freq_mhz+' MHz · CC '+(n.cc??'?');group.append(title);
     const state=s('text',{x:p.x,y:p.y+17,fill:color,'text-anchor':'middle','font-size':10});state.textContent='['+n.tag+']';group.append(label,state);
     group.onclick=()=>chooseSite(n.site);group.onkeydown=e=>{if(e.key==='Enter')chooseSite(n.site);};svg.append(group);
   });
@@ -131,7 +141,8 @@ const attributionNames={decoded_identity:'Identità ricevuta',received_frequency
 function configureIdentifiers(){
   const c=current.census||{all:[],by_site:{},warnings:[]};
   const sites=new Set([...Object.keys(c.by_site),...current.nodes.map(n=>String(n.site))]);
-  $('identifier-site').replaceChildren(node('option','ALL · Tutti i siti',{value:'all'}),...Array.from(sites).sort((a,b)=>a==='unknown'?1:b==='unknown'?-1:Number(a)-Number(b)).map(s=>node('option',s==='unknown'?'Sito non attribuito':'Site '+s,{value:s})));
+  $('identifier-site').replaceChildren(node('option','ALL · Tutti i siti',{value:'all'}),...Array.from(sites).sort((a,b)=>a==='unknown'?1:b==='unknown'?-1:Number(a)-Number(b)).map(s=>node('option',s==='unknown'?'Sito non attribuito':siteName(s),{value:s})));
+  kindNames.radio=isTetra()?'ISSI':'Radio ID';kindNames.talkgroup=isTetra()?'GSSI':'TG';
   $('identifier-search').value='';$('identifier-kind').value='all';identifierPage=0;
   $('identifier-detail').replaceChildren();
   $('identifier-warnings').replaceChildren(...c.warnings.map(w=>node('p',w,{className:'form-note'})));
@@ -147,17 +158,17 @@ function filteredIdentifiers(){
   const sort=$('identifier-sort').value;
   return rows.sort((a,b)=>sort==='observations'?(b.observations-a.observations||a.id-b.id):sort==='last_seen'?String(b.last_seen||'').localeCompare(a.last_seen||''):(a.id-b.id||a.kind.localeCompare(b.kind)));
 }
-function identifierSites(r){return r.sites.map(s=>s===null?'?':s).join(', ')||'—';}
+function identifierSites(r){return r.sites.map(s=>s===null?'?':isTetra()?siteName(s):s).join(', ')||'—';}
 function showIdentifier(r){
   const box=$('identifier-detail');box.replaceChildren(node('h3',(kindNames[r.kind]||r.kind)+' '+r.id+' · '+r.hex));
   box.append(node('p',(r.label||'Nessuna etichetta')+' · classificazione: '+r.classification_source),node('p','Attribuzione: '+r.attribution.map(s=>attributionNames[s]||s).join('; ')),node('p','Fonti: '+Object.entries(r.sources).map(([k,v])=>k+': '+count(v)).join('; ')));
   if(r.evidence_level)box.append(node('p','Evidenza: '+r.evidence_level+'. '+(r.export_default?'Proposto per l’export secondo il tipo di indirizzo.':'Escluso dall’export predefinito; resta nel censimento.'),{className:'form-note'}));
-  r.evidence.forEach(e=>{box.append(node('p',e.file+' · Site '+(e.site===null?'?':e.site)+' · riga '+e.line+' · '+(e.timestamp||'orario assente')+' · '+e.integrity,{className:'form-note'}));if(e.correlation?.payload)box.append(node('p','Payload correlato: '+e.correlation.payload.file+' · riga '+e.correlation.payload.line+' · '+e.correlation.payload.timestamp,{className:'form-note'}));if(e.network_support)box.append(node('p','Annuncio RAS della rete: '+e.network_support.file+' · riga '+e.network_support.line,{className:'form-note'}));});
+  r.evidence.forEach(e=>{box.append(node('p',e.file+' · '+(e.site===null?'?':siteName(e.site))+' · riga '+e.line+' · '+(e.timestamp||'orario assente')+' · '+e.integrity,{className:'form-note'}));if(e.correlation?.payload)box.append(node('p','Payload correlato: '+e.correlation.payload.file+' · riga '+e.correlation.payload.line+' · '+e.correlation.payload.timestamp,{className:'form-note'}));if(e.network_support)box.append(node('p','Annuncio RAS della rete: '+e.network_support.file+' · riga '+e.network_support.line,{className:'form-note'}));});
 }
 function renderIdentifiers(){
   const view=identifierView(),rows=filteredIdentifiers(),pages=Math.max(1,Math.ceil(rows.length/identifierPageSize));
   identifierPage=Math.min(identifierPage,pages-1);
-  $('identifier-summary').textContent=count(view.filter(r=>r.kind==='radio').length)+' radio ID · '+count(view.filter(r=>r.kind==='talkgroup').length)+' TG (incluse '+count(view.filter(r=>r.classification.startsWith('all_call')).length)+' All Call) · '+count(view.filter(r=>r.kind==='destination').length)+' destinazioni incerte. Risultati del filtro: '+count(rows.length)+'.';
+  $('identifier-summary').textContent=count(view.filter(r=>r.kind==='radio').length)+(isTetra()?' ISSI · ':' radio ID · ')+count(view.filter(r=>r.kind==='talkgroup').length)+(isTetra()?' GSSI (incluse ':' TG (incluse ')+count(view.filter(r=>r.classification.startsWith('all_call')).length)+' All Call) · '+count(view.filter(r=>r.kind==='destination').length)+' destinazioni incerte. Risultati del filtro: '+count(rows.length)+'.';
   const visible=rows.slice(identifierPage*identifierPageSize,(identifierPage+1)*identifierPageSize);
   limitRecords($('identifier-table'),visible.length);
   if(!visible.length)$('identifier-table').replaceChildren(node('p','Nessun identificativo per questa selezione.'));
@@ -199,7 +210,9 @@ $('save-html').onclick=()=>download('DMRAnalyzer_Report.html',[reportHTML()],'te
 $('save-zip').onclick=()=>{const entries={'DMRAnalyzer_Report.html':reportHTML()};Object.entries(FILES).forEach(([name,text])=>entries[name]=(name.endsWith('.csv')?'\ufeff':'')+text);download('DMRAnalyzer_Rapporto.zip',zip(entries),'application/zip');};
 $('network').replaceChildren(...D.networks.map(n=>node('option',identityLabel(n)+' · '+n.brand,{value:n.key})));
 $('network').onchange=selectNetwork;$('focus').onchange=()=>chooseSite($('focus').value);$('filter').onchange=renderTable;
+document.querySelectorAll('[data-tetra-download]').forEach(b=>b.hidden=!FILES[b.dataset.download]);
 const groups=[
+  [D.networks.filter(n=>n.protocol==='TETRA').length,'reti TETRA'],
   [D.networks.filter(n=>['TINY','SMALL','LARGE','HUGE'].includes(n.model)&&!n.inventory_only).length,'reti Tier III'],
   [D.networks.filter(n=>['CAPACITY_PLUS','CONNECT_PLUS'].includes(n.model)&&!n.inventory_only).length,'reti trunk MOTOTRBO'],
   [D.networks.filter(n=>n.protocol==='TIER_II').length,'portanti locali candidate'],
@@ -211,6 +224,7 @@ limitRecords($('full-report'),FILES['Rete.txt'].split('\n').length);
 $('captures').replaceChildren(...D.files.map(f=>{const row=node('tr');[f.name,count(f.messages),count(f.failed),count(f.sync_loss),(f.first||'—')+' — '+(f.last||'—')].forEach(v=>cell(row,v));return row;}));
 updateRecordLimits();
 const badGrants=D.grant_crc_checks.filter(g=>g.crc==='bad').reduce((n,g)=>n+g.count,0),protectedCount=D.protected_or_vendor_grants.reduce((n,g)=>n+g.count,0);
+if(D.summary.tetra_networks)$('integrity').append(node('p','TETRA: '+count(D.summary.tetra_neighbor_observations)+' voci Neighbor da messaggi PASSED del logger. Nessun CRC TETRA ricalcolato: i blocchi originali non sono presenti. Gli indirizzi MAC cifrati non sono censiti come utenti.'));
 $('integrity').append(node('p',count(D.summary.neighbor_crc_valid)+' annunci Neighbor con CRC ricalcolato valido e identità sorgente coerente.'),node('p',count(badGrants)+' righe etichettate come grant con MSG completo falliscono il CRC. '+count(protectedCount)+' blocchi grant protetti o vendor restano non interpretati.'),node('p','Il CRC a 16 bit non esclude ogni falso positivo: vengono richieste ripetizione e identità sorgente coerente. Le evidenze JSON conservano file, riga e messaggio esadecimale.'));
 $('integrity').append(node('p',count((D.motorola_unverified||[]).reduce((a,e)=>a+e.count,0))+' messaggi Motorola senza MSG grezzo: conservati come diagnostica, senza trasformarli in Neighbor o canali verificati. Le identità SLC usano un CRC8 distinto dal CRC16 CSBK.'));
 const compressedIgnored=(D.identifier_diagnostics||[]).reduce((n,f)=>n+(f.ignored.compressed_destination||0),0);
@@ -234,6 +248,7 @@ function configureCodeplug(){
     networkName.setAttribute('aria-label','Nome rete '+p.key);networkLabel.append(networkName);box.append(networkLabel,node('p','Identità rilevata: '+DMRCodeplug.detectedName(p)+'. Il nome è modificabile; MODEL/NET restano quelli acquisiti. RadioFoundry conserva fino a 16 byte UTF-8.',{className:'form-note'}));
     if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+(support.nativeNumbering?' · origine '+support.nativeNumbering:'')+' · '+(support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
+    if(p.protocol==='TETRA'){select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});box.append(node('p','Esporta struttura, celle, Neighbor, eventi ed evidenze nei formati TXT/CSV/JSON. TETRA non è un protocollo DMR: non genera canali DMR o sistemi Tier III nel codeplug RadioFoundry.',{className:'notice'}));return box;}
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
     const channelRows=DMRCodeplug.channelRows(p,manualChannels[p.key]);
@@ -493,3 +508,25 @@ clearCodeplugBase();
 
 $('codeplug-panel').addEventListener('input',()=>{$('cp-merge-status').replaceChildren();});
 $('codeplug-panel').addEventListener('change',()=>{$('cp-merge-status').replaceChildren();});
+
+function tetraDetails(value,box){
+  $('detail-title').textContent=value==='all'?'Celle con identità osservata':siteName(value);
+  const cells=value==='all'?sourceNodes():current.nodes.filter(n=>n.site===Number(value));
+  cells.forEach(n=>{
+    const p=node('p');p.append(node('b',siteName(n)+' · '+n.freq_mhz+' MHz '),badge(n.tag),node('br'),node('span','MCC '+n.mcc+' / MNC '+n.mnc+' · CC '+(n.cc??'?')+' · SYSINFO '+count(n.sysinfo_count)+' · SYNC '+count(n.sync_count)));box.append(p);
+    if(value==='all')return;
+    box.append(node('p','Servizi: '+(n.services.join(', ')||'non acquisiti')),node('p','Integrità: PASSED del logger; CRC TETRA non ricalcolato.'),node('p','Annunciato da: '+(n.announced_by.map(siteName).join(', ')||'nessuno osservato')));
+    const edges=current.edges.filter(e=>e.source===n.site);
+    const wrap=node('div',undefined,{className:'scroll'});wrap.append(table(['Neighbor','CELL locale','Portante','RX MHz','Stato','Osservazioni'],edges.map(e=>[siteName(e.destination),e.local_cell_ids.join(', '),e.carrier,e.freq_mhz,badge(e.tag),count(e.count)])));box.append(wrap);
+    if(!edges.length)box.append(node('p','Nessun annuncio Neighbor attribuibile a questa cella nella cattura.'));
+  });
+}
+function renderTetra(){
+  const t=current.tetra,box=$('tetra-data');box.replaceChildren();
+  box.append(node('p','Identità rete: MCC '+current.mcc+' / MNC '+current.mnc+'. LA è una Location Area; CELL è un indice Neighbor locale alla sorgente.'));
+  box.append(table(['Messaggio broadcast/MAC','Righe PASSED'],Object.entries(t.message_types).map(([k,v])=>[k,count(v)])));
+  box.append(node('h3','Eventi del logger'),table(['Evento','Righe'],Object.entries(t.event_types).map(([k,v])=>[k,count(v)])));
+  box.append(node('p',count(t.event_rows)+' righe eventi · '+count(t.unique_events_per_file)+' ID evento distinti per file · '+count(t.encrypted_event_rows)+' righe evento marcate cifrate. Le righe di aggiornamento durata non sono chiamate distinte.'));
+  box.append(node('p','Inventario della segnalazione e dei servizi annunciati. Payload voce/dati protetti e autenticazione non vengono interpretati. Frequenze TX e dettagli non stampati restano sconosciuti.',{className:'form-note'}));
+  limitRecords(box,Object.keys(t.message_types).length+Object.keys(t.event_types).length);
+}
