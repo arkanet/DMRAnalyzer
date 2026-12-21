@@ -9,7 +9,7 @@ let base=null,generation=0,baseReady=true;
 const controls=new Map(),initial=(()=>{try{return JSON.parse($('tetra-state').textContent);}catch{return {};}})();
 function n(tag,text,props={}){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;Object.assign(e,props);return e;}
 function field(tag,props,label){const e=n(tag,undefined,props);e.setAttribute('aria-label',label);return e;}
-const body=$('tetra-memories');
+const body=$('tetra-memories');body.replaceChildren();
 for(const m of list){
   const row=n('tr'),saved=initial.rows?.[m.id]||{},selected=field('input',{type:'checkbox',checked:saved.enabled??m.enabled},'Usa '+m.id);
   const name=field('input',{type:'text',value:saved.name??m.name},'Nome memoria '+m.id);

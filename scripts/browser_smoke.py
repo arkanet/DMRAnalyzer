@@ -612,6 +612,7 @@ def main():
                 page.goto((out/'tetra-offline.html').as_uri())
                 assert 'MCC 222 / MNC 24' in page.locator('#title').inner_text()
                 assert page.locator('#tetra-panel').is_visible()
+                assert page.locator('#tetra-memories tr').count()==3
                 assert page.locator('#tetra-memories input[type=text]').first.input_value()=='NET24 LA101'
                 assert 'Nessuna base' in page.locator('#tetra-base-status').inner_text()
                 page.set_viewport_size({'width':390,'height':844})
