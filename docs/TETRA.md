@@ -97,8 +97,8 @@ identificativi in modalità ALL o per cella. Lo ZIP contiene:
 - report HTML consultabile offline.
 
 I CSV DMR Siti/Neighbor/Canali rimangono dedicati al DMR; per TETRA usare i
-CSV dedicati. I profili JSON TETRA sono esportabili, ma il target codeplug
-RadioFoundry DMR non supporta TETRA. Non viene prodotta una falsa rete Tier III
+CSV dedicati. I profili JSON TETRA sono esportabili; il pannello M17Forge aggiunto nella 0.13.0
+produce memorie native TETRA. Il target codeplug RadioFoundry DMR non supporta TETRA. Non viene prodotta una falsa rete Tier III
 o un ripiego di canali DMR per TETRA.
 
 Il pulsante **Esempio TETRA** genera solo log sintetici. I log degli utenti
@@ -115,3 +115,55 @@ tutte le estensioni delle revisioni più recenti:
 - [ETSI EN 300 392-2 V2.3.2](https://www.etsi.org/deliver/etsi_en/300300_300399/30039202/02.03.02_60/en_30039202v020302p.pdf),
   18.5.3: CELL locale; 18.5.17: informazioni Neighbor ed ereditarietà dei campi;
   21.4.4.1: SYSINFO e portante principale.
+
+## Codeplug M17Forge (0.13.0)
+
+Il pannello **Codeplug TETRA · M17Forge** permette di selezionare celle anche di
+più reti, modificare nome/RX/GSSI e scaricare un BIN nativo o ZIP per l'editor.
+Di default seleziona celle ricevute con LA acquisita; le sole SYNC restano
+selezionabili e i Neighbor previsti richiedono un'accettazione esplicita.
+I nomi occupano al massimo 12 byte UTF-8. Il limite complessivo è 16 memorie,
+ciascuna con fino a 32 GSSI. Non avviene alcun troncamento automatico.
+
+La memoria è TMO in sola ricezione, con filtro gruppi e chiamate private
+opzionali. I GSSI vengono proposti dal censimento della singola cella; sono
+modificabili, senza trasformarli in contatti o liste RX DMR. Il nome è modificabile
+e le collisioni vengono rinominate con un suffisso, registrato nel rapporto.
+
+Caricando un **BIN nativo** il programma aggiunge solo slot liberi nelle chiavi
+0x1E10–0x1E1F. Conserva byte per byte tutti i dati esterni al settore KV e i valori
+di tutte le chiavi preesistenti, incluse memorie TETRA di versioni non riconosciute.
+Gli slot sconosciuti sono considerati occupati. CRC del contenitore KV, capienza,
+rilettura delle nuove chiavi e conservazione dei dati sono verificati prima di
+restituire il risultato. Una base non valida/in lettura non viene sostituita
+automaticamente da una base vuota: occorre rimuoverla o caricarne una valida.
+Il BIN resta nel browser e non viene inserito nell'HTML del rapporto.
+
+Le memorie M17Forge **non contengono MCC/MNC, LA, CC o liste Neighbor**.
+Questi dati e la provenienza delle modifiche rimangono in `TETRA_Verifica.json`
+e `TETRA_Struttura.json`. Non viene promesso un blocco di rete/cella, un roaming
+limitato ai siti selezionati o un legame fra frequenza e identità trasmessa.
+Frequenze riutilizzate possono generare memorie distinte ma non vincolano la radio
+alla LA del rapporto. Non vengono aggiunte credenziali o impostazioni TX.
+
+L'editor M17Forge della revisione verificata gestisce la tabella TETRA nel **BIN**;
+il suo import/export qdmr YAML non la conserva. Per questo la fusione TETRA usa
+BIN e lo ZIP nativo, senza inventare estensioni YAML. La fusione DMR esistente
+mantiene il proprio supporto BIN/YAML. Si può scegliere lo stesso BIN anche dal
+pannello di fusione DMR; il pannello TETRA ne usa una copia locale indipendente.
+
+Riferimento di interoperabilità:
+[M17Forge 3e383b9e04e423e4b1b18edf9c8d66117c0fd8e0](https://github.com/pyopower/M17Forge/tree/3e383b9e04e423e4b1b18edf9c8d66117c0fd8e0),
+`docs/spec/tetra.md`, sezione Memories, e `docs/spec/codeplug-settings.md`.
+La CI confronta i record con il codec M17Forge, apre/salva il BIN con il suo
+modello reale e verifica una fusione incrementale. Non è una prova hardware.
+Il firmware installato deve supportare TETRA e le funzioni del ricevitore.
+
+### Archivio ETSI EN 300 395-2
+
+L'archivio `en_30039502v010303p0.zip` contiene codice/tabelle del codec vocale e
+codifica di canale: non tabelle di canalizzazione, Neighbor o codeplug. M17Forge
+prevede di caricare localmente le codebook vocali nel firmware tramite il flasher
+o `tools/tetra_tables.py`. DMRAnalyzer non incorpora, ridistribuisce o modifica
+queste tabelle e non inserisce firmware nel codeplug. L'analisi dei log e la fusione
+dei metadati non richiedono il codec vocale.

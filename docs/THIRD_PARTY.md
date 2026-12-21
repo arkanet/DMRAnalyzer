@@ -40,3 +40,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Adattatore memorie M17Forge
+
+La codifica dei record TETRA di DMRAnalyzer è implementata dal formato documentato
+in M17Forge (`docs/spec/tetra.md`, Memories), revisione
+`3e383b9e04e423e4b1b18edf9c8d66117c0fd8e0`. Non incorpora file del ricevitore,
+il modulo GPL `tetra.js` o le tabelle vocali ETSI. Il modulo M17Forge è caricato
+solo da una checkout esterna nei test di interoperabilità, non nel bundle
+distribuito. La scrittura del contenitore KV riutilizza il codec MIT RadioFoundry
+con i suoi avvisi di licenza, già incluso nel runtime.

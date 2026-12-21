@@ -1,4 +1,5 @@
 /* DMRAnalyzer merge adapter. RadioFoundry codecs are MIT, pinned in THIRD_PARTY.md. */
+import {decodeArea,putArea,KV_ADDR,KV_SIZE} from '@radiofoundry/codeplug/kv.js';
 import {CodeplugImage,TFTP_SIZE} from '@radiofoundry/codeplug/image.js';
 import {classify} from '@radiofoundry/codeplug/detect.js';
 import {decode,encode,empty,validate,numberAll} from '@radiofoundry/codeplug/model.js';
@@ -244,4 +245,31 @@ export async function bundle(result,extras={}){
     notes:['Open in the RadioFoundry Codeplug Editor. Do not use flasher Restore.']};
   const files={...extras,[result.filename]:result.bytes,'backup.json':JSON.stringify(manifest,null,2)};
   return zip(Object.entries(files).map(([name,value])=>({name,data:typeof value==='string'?new TextEncoder().encode(value):value})));
+}
+
+// Native keyed-settings bridge. Protocol adapters append free records without
+// decoding/re-encoding unrelated channel modes or modifying the supplied base.
+export function nativeSettings(input=null){
+  const bytes=input===null?encode(empty()).bytes:new Uint8Array(input).slice();
+  if(bytes.length<TFTP_SIZE||bytes.length>MAX_BYTES)fail('Base BIN nativa vuota, troppo corta o oltre 32 MiB.');
+  if(!['openfw','blank'].includes(classify(bytes).layout))fail('Serve un BIN nativo RadioFoundry/M17Forge salvato dal Codeplug Editor.');
+  const area=decodeArea(bytes);
+  if(!['valid','empty'].includes(area.state))fail('Area impostazioni danneggiata o di versione successiva: nessuna modifica eseguita.');
+  return {bytes,entries:area.entries.map(e=>({key:e.key,value:e.value.slice()})),state:area.state,
+    used:area.entries.reduce((n,e)=>n+4+e.value.length,0),max:KV_SIZE-(area.state==='valid'?bytes[KV_ADDR+5]:16)};
+}
+export function appendSettings(input,additions){
+  const base=nativeSettings(input),used=new Set(base.entries.map(e=>e.key)),entries=base.entries.slice();
+  if(!Array.isArray(additions)||!additions.length)fail('Nessuna memoria selezionata.');
+  for(const entry of additions){
+    if(!Number.isInteger(entry.key)||entry.key<0||entry.key>65535||used.has(entry.key))fail('Chiave occupata o duplicata: nessun dato esistente viene sovrascritto.');
+    const value=Uint8Array.from(entry.value);if(value.length>4096)fail('Record troppo grande.');
+    used.add(entry.key);entries.push({key:entry.key,value});
+  }
+  const bytes=base.bytes.slice();
+  if(!putArea(bytes,entries))fail('Area impostazioni piena: non è possibile aggiungere tutte le memorie.');
+  const checked=nativeSettings(bytes);
+  if(checked.entries.length!==entries.length||entries.some((e,i)=>e.key!==checked.entries[i].key||e.value.length!==checked.entries[i].value.length||e.value.some((b,j)=>b!==checked.entries[i].value[j])))fail('Rilettura delle impostazioni incompleta. Nessun file generato.');
+  if(bytes.some((b,i)=>(i<KV_ADDR||i>=KV_ADDR+KV_SIZE)&&b!==base.bytes[i]))fail('Modifiche fuori dall’area impostazioni. Nessun file generato.');
+  return {bytes,used:checked.used,max:checked.max,base_records_preserved:true};
 }

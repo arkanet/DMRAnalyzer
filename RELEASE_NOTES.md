@@ -1,3 +1,20 @@
+# DMRAnalyzer 0.13.0
+
+Codeplug TETRA nativo per M17Forge, dai dati acquisiti nei log SDRTrunk.
+
+- Selezione multi-rete/cella, nomi, RX e GSSI editabili; filtri e private opzionali.
+- Generazione BIN e ZIP per l'editor; fusione append-only con BIN caricato nel browser.
+- Conserva memorie esistenti, altre chiavi e tutti i byte esterni al settore KV.
+- Verifica 16 slot, 32 gruppi per memoria, nomi UTF-8, spazio KV e rilettura; nessun troncamento.
+- Evidenze, MCC/MNC/LA/CC e Neighbor nel rapporto: il formato memoria non contiene questi vincoli.
+- Compatibilità verificata con import/save BIN e codec reali M17Forge, desktop/mobile/offline.
+- Nessuna tabella vocale ETSI nel codeplug. YAML TETRA non supportato dall'editor di riferimento.
+- Rimangono disponibili esportazione e fusione DMR RadioFoundry.
+
+Dettagli e limiti: docs/TETRA.md.
+
+---
+
 # DMRAnalyzer 0.12.0
 
 Riconoscimento automatico TETRA V+D dai log SDRTrunk, anche in archivi misti DMR/TETRA.

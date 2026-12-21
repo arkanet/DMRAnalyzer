@@ -191,7 +191,7 @@ $('identifier-csv').onclick=()=>{
   download('DMRAnalyzer_Identificativi_vista.csv',['\ufeff'+[headers,...rows].map(row=>row.map(quote).join(';')).join('\r\n')+'\r\n'],'text/csv;charset=utf-8');
 };
 function download(name,parts,type){const blob=new Blob(parts,{type}),url=URL.createObjectURL(blob),link=node('a',undefined,{href:url,download:name});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
-function reportHTML(){rememberCodeplug();return '<!doctype html>\n'+document.documentElement.outerHTML;}
+function reportHTML(){rememberCodeplug();if(globalThis.rememberTetra)globalThis.rememberTetra();return '<!doctype html>\n'+document.documentElement.outerHTML;}
 const zipTable=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
 function crc32(bytes){let c=0xFFFFFFFF;for(const b of bytes)c=zipTable[(c^b)&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
 function zip(entries){
@@ -248,7 +248,7 @@ function configureCodeplug(){
     networkName.setAttribute('aria-label','Nome rete '+p.key);networkLabel.append(networkName);box.append(networkLabel,node('p','Identità rilevata: '+DMRCodeplug.detectedName(p)+'. Il nome è modificabile; MODEL/NET restano quelli acquisiti. RadioFoundry conserva fino a 16 byte UTF-8.',{className:'form-note'}));
     if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+(support.nativeNumbering?' · origine '+support.nativeNumbering:'')+' · '+(support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
-    if(p.protocol==='TETRA'){select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});box.append(node('p','Esporta struttura, celle, Neighbor, eventi ed evidenze nei formati TXT/CSV/JSON. TETRA non è un protocollo DMR: non genera canali DMR o sistemi Tier III nel codeplug RadioFoundry.',{className:'notice'}));return box;}
+    if(p.protocol==='TETRA'){select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});box.append(node('p','Per il codeplug TETRA usa il pannello M17Forge qui sotto: memorie native BIN e fusione con una base caricata. Il target RadioFoundry DMR resta separato.',{className:'notice'}));return box;}
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
     const validCC=cc=>Number.isInteger(cc)&&cc>=0&&cc<=15;
     const channelRows=DMRCodeplug.channelRows(p,manualChannels[p.key]);

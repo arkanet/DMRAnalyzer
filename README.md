@@ -19,6 +19,19 @@ Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
 
+## Codeplug TETRA M17Forge (0.13.0)
+
+Dai log TETRA puoi generare **memorie native M17Forge** e aggiungerle a un BIN
+caricato, con controllo degli slot e dello spazio impostazioni. Seleziona celle
+anche di più reti, modifica nome/RX/GSSI e scarica BIN o ZIP per l'editor.
+Massimo 16 memorie, 32 gruppi ciascuna; celle previste solo su scelta esplicita.
+I dati preesistenti non vengono sovrascritti e la base rimane nel browser.
+
+MCC/MNC, LA, CC e Neighbor sono conservati nel rapporto di esportazione: la memoria
+non offre questi vincoli. Il YAML attuale di M17Forge non conserva TETRA: questa
+fusione richiede BIN. Le tabelle vocali ETSI si caricano nel firmware con il flasher,
+separatamente dal codeplug. [Formati, limiti e test](docs/TETRA.md#codeplug-m17forge-0130).
+
 ## TETRA (0.12.0)
 
 Carica i log TETRA SDRTrunk, oppure prova **Esempio TETRA**. Il rapporto distingue

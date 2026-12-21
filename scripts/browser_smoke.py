@@ -578,12 +578,42 @@ def main():
                 with zipfile.ZipFile(out/'tetra-report.zip') as z:
                     assert z.testzip() is None
                     assert 'TETRA_Celle.csv' in z.namelist()
+                # M17Forge TETRA native memories and append-only BIN merge.
+                assert page.locator('#tetra-codeplug-panel').is_visible()
+                assert page.locator('#tetra-memories input[type=checkbox]:checked').count()==2
+                page.locator('#tetra-memories input[type=text]').first.fill('NET24 LA101')
+                page.locator('#tetra-preview').click()
+                assert 'Codeplug TETRA pronto' in page.locator('#tetra-status').inner_text()
+                assert '0 memorie base + 2 nuove' in page.locator('#tetra-status').inner_text()
+                count_posts=len(posts)
+                page.locator('#tetra-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function("document.getElementById('tetra-base-status').textContent.includes('Base pronta')")
+                assert len(posts)==count_posts
+                page.locator('#tetra-preview').click()
+                assert '0 memorie base + 2 nuove' in page.locator('#tetra-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#tetra-bin').click()
+                downloaded.value.save_as(str(out/'tetra-merged.bin'))
+                page.locator('#tetra-base-file').set_input_files(str(out/'tetra-merged.bin'))
+                page.wait_for_function("document.getElementById('tetra-base-status').textContent.includes('2 memorie TETRA occupate')")
+                page.locator('#tetra-preview').click()
+                assert '2 memorie base + 2 nuove = 4' in page.locator('#tetra-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#tetra-bundle').click()
+                downloaded.value.save_as(str(out/'tetra-codeplug.zip'))
+                with zipfile.ZipFile(out/'tetra-codeplug.zip') as z:
+                    assert z.testzip() is None
+                    assert 'backup.json' in z.namelist()
+                    audit=json.loads(z.read('TETRA_Verifica.json'))
+                    assert audit['base_records_preserved'] and audit['after']==4
+                    assert audit['added'][0]['name'].endswith('~2')
+                assert len(posts)==count_posts
                 page.screenshot(path=str(out/'tetra-desktop.png'),full_page=True)
                 with page.expect_download() as downloaded:page.locator('#save-html').click()
                 downloaded.value.save_as(str(out/'tetra-offline.html'))
                 page.goto((out/'tetra-offline.html').as_uri())
                 assert 'MCC 222 / MNC 24' in page.locator('#title').inner_text()
                 assert page.locator('#tetra-panel').is_visible()
+                assert page.locator('#tetra-memories input[type=text]').first.input_value()=='NET24 LA101'
+                assert 'Nessuna base' in page.locator('#tetra-base-status').inner_text()
                 page.set_viewport_size({'width':390,'height':844})
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
                 page.screenshot(path=str(out/'tetra-mobile.png'),full_page=True)
