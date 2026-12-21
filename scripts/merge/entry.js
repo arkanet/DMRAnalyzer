@@ -1,4 +1,5 @@
 /* DMRAnalyzer merge adapter. RadioFoundry codecs are MIT, pinned in THIRD_PARTY.md. */
+import {getName,putName,nameBytes} from '@radiofoundry/codeplug/fields.js';
 import {decodeArea,putArea,KV_ADDR,KV_SIZE} from '@radiofoundry/codeplug/kv.js';
 import {CodeplugImage,TFTP_SIZE} from '@radiofoundry/codeplug/image.js';
 import {classify} from '@radiofoundry/codeplug/detect.js';
@@ -273,3 +274,15 @@ export function appendSettings(input,additions){
   if(bytes.some((b,i)=>(i<KV_ADDR||i>=KV_ADDR+KV_SIZE)&&b!==base.bytes[i]))fail('Modifiche fuori dall’area impostazioni. Nessun file generato.');
   return {bytes,used:checked.used,max:checked.max,base_records_preserved:true};
 }
+
+// Native radio text uses Latin-1/font glyphs and three-byte BMP characters;
+// two-byte UTF-8 would render accented names incorrectly on the radio.
+export const nativeNameSize=value=>nameBytes(value);
+export function nativeName(value){
+  if(nameBytes(value)>12)fail('Nome memoria oltre 12 byte nel formato radio.');
+  const bytes=new Uint8Array(12);putName(bytes,0,12,value);
+  for(let i=0;i<bytes.length;i++)if(bytes[i]===255)bytes[i]=0;
+  if(getName(bytes,0,12)!==value)fail('Il nome contiene caratteri non rappresentabili dal formato radio.');
+  return bytes;
+}
+export const nativeReadName=bytes=>getName(bytes,0,bytes.length);

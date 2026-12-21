@@ -6,9 +6,8 @@
 (function(root){
 'use strict';
 const LIMITS=Object.freeze({memories:16,groups:32,nameBytes:12,firstKey:0x1E10});
-const te=new TextEncoder(),td=new TextDecoder('utf-8',{fatal:true});
 const fail=s=>{throw Error(s);};
-const size=s=>te.encode(String(s)).length;
+const size=s=>root.DMRMerge.nativeNameSize(String(s));
 function shortName(value,max=LIMITS.nameBytes){let s=String(value);while(size(s)>max)s=Array.from(s).slice(0,-1).join('');return s;}
 function groups(value){
   const out=[];
@@ -21,16 +20,17 @@ function groups(value){
   return out;
 }
 function validate(m){
-  if(!m||typeof m.name!=='string'||!m.name.trim()||size(m.name)>LIMITS.nameBytes||/[\x00-\x1f\x7f]/.test(m.name))fail('Nome memoria: da 1 a 12 byte UTF-8, senza caratteri di controllo.');
+  if(!m||typeof m.name!=='string'||!m.name.trim()||size(m.name)>LIMITS.nameBytes||/[\x00-\x1f\x7f]/.test(m.name))fail('Nome memoria: da 1 a 12 byte nel formato radio, senza caratteri di controllo.');
   if(!Number.isInteger(m.hz)||m.hz<=0||m.hz>=1e9)fail('Frequenza RX non valida: usa Hz interi fra 1 e 999999999.');
   if(m.direct!==false)fail('Il rapporto descrive TETRA TMO: la memoria deve restare in modalità rete.');
   if(typeof m.filter!=='boolean'||typeof m.privateCalls!=='boolean')fail('Opzioni della memoria non valide.');
+  root.DMRMerge.nativeName(m.name);
   const g=groups(m.groups);if(m.filter&&!g.length)fail('Il filtro gruppi richiede almeno un GSSI.');return g;
 }
 function record(m){
   const g=validate(m),data=new Uint8Array(19+g.length*3),v=new DataView(data.buffer);
   v.setUint8(0,1);v.setUint8(1,(m.filter?2:0)|(m.privateCalls?4:0));v.setUint32(2,m.hz,true);
-  data.set(te.encode(m.name),6);data[18]=g.length;
+  data.set(root.DMRMerge.nativeName(m.name),6);data[18]=g.length;
   g.forEach((n,i)=>{for(let b=0;b<3;b++)data[19+i*3+b]=Math.floor(n/256**b)%256;});return data;
 }
 function readRecord(value){
@@ -38,7 +38,7 @@ function readRecord(value){
   if(data.length<19||data[0]!==1||data[18]>32||data.length<19+3*data[18])return null;
   const v=new DataView(data.buffer),hz=v.getUint32(2,true);if(!hz)return null;
   let end=6;while(end<18&&data[end]!==0)end++;
-  let name;try{name=td.decode(data.subarray(6,end));}catch{return null;}
+  const name=root.DMRMerge.nativeReadName(data.subarray(6,end));
   const g=[];for(let i=0;i<data[18];i++){const pos=19+i*3,n=data[pos]+256*data[pos+1]+65536*data[pos+2];if(n)g.push(n);}
   return {name,hz,direct:!!(data[1]&1),filter:!!(data[1]&2)&&g.length>0,privateCalls:!!(data[1]&4),groups:g};
 }

@@ -65,3 +65,8 @@ test('multiple networks and reused frequencies remain distinct memories with sou
  const r=T.assemble(d,select(d));assert.equal(r.ready,true);assert.equal(r.audit.added.length,2);
  assert.deepEqual(r.audit.added.map(m=>m.mnc),[24,25]);assert.ok(r.warnings.some(w=>w.includes('ripetute')));
 });
+
+test('native names encode Latin-1 accents and BMP characters without mojibake',()=>{
+ const d=data(),s=select(d);for(const name of ['Città','日本語','Sud→Nord']){s[0].name=name;const r=T.assemble(d,s);assert.equal(r.ready,true,r.errors.join());const entry=M.nativeSettings(r.bytes).entries.find(e=>e.key===0x1e10);assert.equal(T.readRecord(entry.value).name,name);}
+ s[0].name='Radio😀';assert.equal(T.assemble(d,s).ready,false);
+});

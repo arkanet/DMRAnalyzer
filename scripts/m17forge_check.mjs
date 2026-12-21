@@ -14,7 +14,7 @@ const d={networks:[{key:'TETRA:222-24',protocol:'TETRA',mcc:222,mnc:24,nodes:[{s
 const c=TetraCodeplug.candidates(d)[0],s=[{...c,filter:true,privateCalls:true}],r=TetraCodeplug.assemble(d,s);
 assert.equal(r.ready,true,r.errors.join());
 const m=decodeTetra(r.bytes);assert.equal(m.length,1);assert.equal(m[0].hz,460900000);assert.deepEqual(m[0].groups,[88]);assert.equal(m[0].filter,true);assert.equal(m[0].direct,false);
-assert.deepEqual(TetraCodeplug.record({...m[0],direct:false}),encodeMemory(m[0]));
+for(const name of ['NET24','Città','日本語','Sud→Nord']){const named={...m[0],name,direct:false};assert.deepEqual(TetraCodeplug.record(named),encodeMemory(named));}
 const model=decode(CodeplugImage.from(r.bytes));assert.equal(validate(model).filter(x=>x.level==='error').length,0);
 const again=encode(model).bytes;assert.deepEqual(decodeTetra(again),m);
 const existing=TetraCodeplug.loadBase('base.bin',again),added=TetraCodeplug.assemble(d,s,existing);assert.equal(added.ready,true);

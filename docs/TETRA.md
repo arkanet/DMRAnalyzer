@@ -122,7 +122,7 @@ Il pannello **Codeplug TETRA · M17Forge** permette di selezionare celle anche d
 più reti, modificare nome/RX/GSSI e scaricare un BIN nativo o ZIP per l'editor.
 Di default seleziona celle ricevute con LA acquisita; le sole SYNC restano
 selezionabili e i Neighbor previsti richiedono un'accettazione esplicita.
-I nomi occupano al massimo 12 byte UTF-8. Il limite complessivo è 16 memorie,
+I nomi occupano al massimo 12 byte nel formato radio. Il limite complessivo è 16 memorie,
 ciascuna con fino a 32 GSSI. Non avviene alcun troncamento automatico.
 
 La memoria è TMO in sola ricezione, con filtro gruppi e chiamate private

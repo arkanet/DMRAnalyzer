@@ -1,3 +1,12 @@
+# DMRAnalyzer 0.13.1
+
+Corregge i nomi delle memorie TETRA per il formato testo nativo della radio:
+accenti Latin-1, glifi e caratteri BMP vengono conservati senza UTF-8 a due byte
+non interpretato dal display. Aggiunge verifica byte per byte con M17Forge.
+Include generazione e fusione BIN TETRA della 0.13.0.
+
+---
+
 # DMRAnalyzer 0.13.0
 
 Codeplug TETRA nativo per M17Forge, dai dati acquisiti nei log SDRTrunk.
@@ -5,7 +14,7 @@ Codeplug TETRA nativo per M17Forge, dai dati acquisiti nei log SDRTrunk.
 - Selezione multi-rete/cella, nomi, RX e GSSI editabili; filtri e private opzionali.
 - Generazione BIN e ZIP per l'editor; fusione append-only con BIN caricato nel browser.
 - Conserva memorie esistenti, altre chiavi e tutti i byte esterni al settore KV.
-- Verifica 16 slot, 32 gruppi per memoria, nomi UTF-8, spazio KV e rilettura; nessun troncamento.
+- Verifica 16 slot, 32 gruppi per memoria, nomi nel formato radio, spazio KV e rilettura; nessun troncamento.
 - Evidenze, MCC/MNC/LA/CC e Neighbor nel rapporto: il formato memoria non contiene questi vincoli.
 - Compatibilità verificata con import/save BIN e codec reali M17Forge, desktop/mobile/offline.
 - Nessuna tabella vocale ETSI nel codeplug. YAML TETRA non supportato dall'editor di riferimento.
