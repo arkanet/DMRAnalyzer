@@ -1,3 +1,23 @@
+# DMRAnalyzer 0.14.0
+
+Esportazione Capacity Plus nativa sperimentale, separata dal ripiego convenzionale.
+
+- Target opt-in compatibile con le opzioni dell'editor DM32-nxdn-p25: capPlus,
+  LCN fisici 1–8, CC per ripetitore e rest channel dinamico, un solo sito.
+- Sistema/canali in sola ricezione; PTT, registrazione, roaming Tier III e gruppi ETSI disabilitati.
+- TG 1–255, contatti/TGL e selezione per rete; esclusioni e modifiche tracciate.
+- YAML e fusione BIN/YAML con conservazione dei dati e dei flag nativi.
+- I contenitori T3 non trasformano Capacity Plus in Tier III: MODEL/NET sono segnaposto inattivi.
+- Mantiene fallback RadioFoundry e tutte le funzioni DMR/TETRA precedenti.
+- Interoperabilità confrontata con le patch reali dell'editor; test automatici e browser.
+
+Capsule+ main e RadioFoundry standard esaminati non implementano l'opzione dello
+screenshot; il formato compatibile proviene da DM32-nxdn-p25. Linked Capacity Plus,
+RAS, dati, private ed emergenze non coperti dal target. Nessuna prova hardware.
+Fonti e istruzioni: docs/MOTOTRBO.md.
+
+---
+
 # DMRAnalyzer 0.13.1
 
 Corregge i nomi delle memorie TETRA per il formato testo nativo della radio:

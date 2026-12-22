@@ -57,20 +57,22 @@ globalThis.DMRCodeplug=(()=>{
     }
     return rows.concat(manualRows.map(r=>({...r,control:false,cc:null,tag:'M',channel_status:'candidate'})));
   }
-  function targetSupport(p){
+  function targetSupport(p,choice={}){
     const protocol=p.protocol||(MODELS.includes(p.model)?'TIER_III':p.model)||'UNKNOWN';
     const family=protocol==='INVENTORY'?null:{CAPACITY_PLUS:'Capacity Plus',CONNECT_PLUS:'Connect Plus',TIER_II:'DMR Tier II'}[protocol]||{CAPACITY_PLUS:'Capacity Plus',CONNECT_PLUS:'Connect Plus',TIER_II:'DMR Tier II'}[p.model];
     const tier3=MODELS.includes(p.model)&&!family&&['TIER_III','CAPACITY_MAX'].includes(protocol);
     const supported=!!family||(tier3&&p.verified_topology===true);
-    const mode=family?'conventional':'tier3';
+    const nativeCap=protocol==='CAPACITY_PLUS'&&choice.motorolaMode==='experimental';
+    const mode=nativeCap?'capacity_plus':family?'conventional':'tier3';
     let reason='';
     if(protocol==='TIER_II')reason='Portante DMR convenzionale / Tier II candidata: export RX per frequenza e CC, senza inventare NET o collegamenti con altre portanti.';
+    else if(nativeCap)reason='Capacity Plus nativo sperimentale · formato DM32-nxdn-p25: un solo sito, LCN 1–8 e CC per ripetitore. Rest channel dinamico; solo ascolto. Richiede firmware/editor compatibili: non è il target RadioFoundry standard o Capsule+ main.';
     else if(family)reason=family+': export come canali DMR convenzionali RX, con zona e TG della rete. Nessun inseguimento trunking, registrazione o roaming '+family+'.';
     else if(protocol==='TETRA')reason='TETRA: esportazione del profilo JSON disponibile; il target RadioFoundry DMR non supporta sistemi TETRA.';
     else if(protocol==='INVENTORY')reason='Inventario senza topologia Tier III verificata: esportazione RadioFoundry Tier III non disponibile. Il profilo JSON resta esportabile.';
     else if(!tier3)reason='Protocollo '+protocol+' non supportato dall’esportatore RadioFoundry Tier III. Il profilo JSON resta esportabile.';
     else if(!supported)reason='Identità o topologia Tier III non verificata: completa l’analisi dei messaggi prima dell’export RadioFoundry. Il profilo JSON resta esportabile.';
-    return {protocol,tier3,supported,mode,trunk:tier3||['CAPACITY_PLUS','CONNECT_PLUS'].includes(protocol)||['CAPACITY_PLUS','CONNECT_PLUS'].includes(p.model),nativeTrunk:tier3&&supported,numbering:tier3?'LPCN':'LCN',nativeNumbering:['Capacity Plus','Connect Plus'].includes(family)?'LSN':null,reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
+    return {protocol,tier3,supported,mode,trunk:tier3||['CAPACITY_PLUS','CONNECT_PLUS'].includes(protocol)||['CAPACITY_PLUS','CONNECT_PLUS'].includes(p.model),nativeTrunk:(tier3&&supported)||nativeCap,numbering:tier3?'LPCN':'LCN',nativeNumbering:['Capacity Plus','Connect Plus'].includes(family)?'LSN':null,reason,referenceLabel:family==='Capacity Plus'?'Portante ricevuta':family==='Connect Plus'?'Controllo Connect Plus':tier3?'Master / controllo':'Portante del sito'};
   }
   function selectionRows(p,choice,wanted,localErrors){
     const manualRows=choice.manualRows||[];
@@ -263,11 +265,62 @@ globalThis.DMRCodeplug=(()=>{
     warnings.push('Export DMR convenzionale RX: nessun inseguimento trunking, registrazione o roaming '+(p.protocol||p.model)+'. Ogni slot selezionato genera un canale; TX=RX è un segnaposto con RX-only.');
     return {network:p.key,interpolation:choice.interpolation||null,name:networkName(p,choice),detected_name:detectedName(p),identifiers,mode:'conventional',network_kind:targetSupport(p).trunk?'trunk':'conventional',protocol:targetSupport(p).protocol,sites:[...wanted],carriers:[...carriers.values()].map(c=>({...c,slots:[...c.slots].sort()})),channels,corrections,omitted,talkgroups:tg.length,zones:Math.ceil(channels.length/LIMITS.zoneChannels),contacts:tg.length+radios.length,group_lists:refs.length>1?groups.length:0,errors,warnings};
   }
+  // Capacity Plus uses a T3-shaped storage record in the experimental fork,
+  // with an explicit protocol bit. Its MODEL/NET are inert placeholders.
+  function capacityPlus(doc,p,choice,options){
+    const wanted=new Set(choice.sites||p.sites.filter(s=>s.received).map(s=>s.site));
+    const startChannels=doc.channels.length,startZones=doc.zones.length,startLists=doc.groupLists.length;
+    const rejected=(p.talkgroups||[]).filter(r=>r.id<1||r.id>255);
+    const safe={...p,talkgroups:(p.talkgroups||[]).filter(r=>r.id>=1&&r.id<=255),contacts:[]};
+    const a=conventional(doc,safe,choice,{...options,privateContacts:false});
+    doc.channels.length=startChannels;doc.zones.length=startZones;
+    a.mode='capacity_plus';a.channels=[];a.zones=0;
+    a.warnings=a.warnings.filter(w=>!w.startsWith('Export DMR convenzionale RX:'));
+    for(const r of rejected)a.identifiers.excluded.push({id:r.id,reason:'TG fuori intervallo Capacity Plus nativo 1–255'});
+    if(rejected.length)a.warnings.push(rejected.length+' TG fuori intervallo 1–255 esclusi dal codeplug nativo e mantenuti nel censimento.');
+    if(options.privateContacts)a.warnings.push('Contatti privati esclusi: il target Capacity Plus sperimentale gestisce soltanto chiamate di gruppo.');
+    if(wanted.size!==1)a.errors.push('Capacity Plus sperimentale è single-site: seleziona un solo sito. Linked Capacity Plus non supportato.');
+    const selected=selectionRows(p,choice,wanted,[]).rows.filter(r=>r.enabled!==false);
+    for(const row of selected)if((row.manual||row.channel_status==='candidate')&&!options.allowProvisional)a.errors.push('LCN candidato o modificato manualmente: abilita esplicitamente i dati provvisori.');
+    const entries=[],lcns=new Set(),freqs=new Set();
+    for(const c of a.carriers){
+      const numbers=[...new Set(c.mappings.map(m=>m.channel).filter(n=>n!==null))];
+      if(numbers.length!==1||!Number.isInteger(numbers[0])||numbers[0]<1||numbers[0]>8){a.errors.push('Completa il LCN fisico 1–8 per ogni ripetitore, senza usare gli LSN. RX '+c.rxHz/1e6);continue;}
+      const chan=numbers[0];
+      if(lcns.has(chan)||freqs.has(c.rxHz)){a.errors.push('LCN o frequenza RX duplicati nel sito: completa una sola mappatura coerente per ripetitore.');continue;}
+      lcns.add(chan);freqs.add(c.rxHz);
+      entries.push({control:c.origins.some(id=>selected.find(r=>r.id===id)?.control),chan,rxHz:freq(c.rxHz),txHz:freq(c.txHz),cc:c.cc});
+    }
+    if(entries.length>8)a.errors.push('Il target ammette al massimo otto ripetitori.');
+    if(!entries.some(e=>e.control))a.errors.push('Marca almeno un ripetitore come controllo/seme della ricerca del rest channel.');
+    const id='cap_'+Array.from(p.key,c=>c.codePointAt(0).toString(16)).join('_')+'_s'+[...wanted][0],master=entries.find(e=>e.control);
+    const calls={allCalls:false,emergencyAny:false,followAll:options.monitor!==false,privateCalls:false};
+    if(!a.identifiers.tg.length&&!calls.followAll)a.errors.push('Nessun TG 1–255: abilita il monitor di tutti i gruppi o completa i TG.');
+    doc.radioFoundry.systems.push({id,type:'T3',name:networkName(p,choice),transmit:false,ownId:0,authenticates:false,sharing:'off',settings:{
+      model:0,net:0,category:'a',colorCode:master?.cc??1,capPlus:true,capPlusTx:false,dialGroups:false,...calls,
+      learnSystem:false,registerTalkgroups:false,acceptAls:false,acceptKill:false,acceptStun:false,ipGateway:false,noRoaming:true,
+      planBaseHz:0,planFirstLcn:0,planSep:0,planSplitHz:0,planTxLow:false,planNoLearn:false,sites:[]},entries});
+    const refs=doc.contacts.filter(c=>c.dmr.id.startsWith('conv_'+Array.from(p.key,c=>c.codePointAt(0).toString(16)).join('_')+'_g'));
+    const bindings=calls.followAll?[{}]:doc.groupLists.slice(startLists).map(g=>({groupList:g.id,contact:g.contacts[0]}));
+    if(!bindings.length&&refs.length)bindings.push({contact:refs[0].dmr.id});
+    const channelIds=[];
+    for(const [i,binding] of bindings.entries()){
+      const cid=id+'_ch'+i;channelIds.push(cid);
+      doc.channels.push({dmr:{id:cid,name:name(networkName(p,choice)+(calls.followAll?' ALL':' TG '+(i+1))),rxFrequency:master?.rxHz,txFrequency:master?.txHz,
+        rxOnly:true,power:'Min',timeSlot:'TS1',colorCode:master?.cc??1,...binding,radioFoundry:{mode:'T3',system:id,transmit:false,acceptInvalidCrc:false}}});
+    }
+    doc.zones.push({id:id+'_zone',name:networkName(p,choice),A:channelIds,B:[]});
+    a.channels=channelIds;a.zones=1;a.entries=entries;a.calls=calls;a.storage_identity={model:0,net:0,source:'inactive_storage_placeholder_not_observed_net'};
+    a.warnings.push('Target sperimentale: seguimento rest channel su un solo sito. NET/MODEL del contenitore T3 sono segnaposto inattivi, non identità Motorola ricavate dai log.');
+    a.warnings.push('Usa firmware e editor DM32-nxdn-p25 compatibili con capPlus. Capsule+ main e RadioFoundry standard verificati non implementano questa opzione. RAS, Linked Capacity Plus, dati, emergenze e chiamate private non sono coperti. Nessuna prova hardware eseguita.');
+    a.warnings.push('TX, PTT Capacity Plus, autenticazione, registrazione, roaming Tier III e numerazione ETSI dei gruppi disabilitati. TX=RX è solo un segnaposto in sola ricezione.');
+    return a;
+  }
   // One portable trunk model for all vendors. Target capability is separate
   // from protocol identity: a conventional RF fallback never changes a network to Tier II.
   function trunkCatalog(profile,selections,audit,options){
     return audit.filter(a=>targetSupport(profile.networks.find(p=>p.key===a.network)).trunk).map(a=>{
-      const p=profile.networks.find(p=>p.key===a.network),choice=selections.find(c=>c.key===p.key),support=targetSupport(p);
+      const p=profile.networks.find(p=>p.key===a.network),choice=selections.find(c=>c.key===p.key),support=targetSupport(p,choice);
       const sites=new Set(a.sites||[]),tg=a.identifiers?.tg||[];
       return {key:p.key,name:a.name,detected_name:a.detected_name,protocol:support.protocol,brand:p.brand,
         model:MODELS.includes(p.model)?p.model:null,network_id:support.protocol!=='CAPACITY_PLUS'&&Number.isInteger(p.network_id)?p.network_id:null,
@@ -279,7 +332,7 @@ globalThis.DMRCodeplug=(()=>{
         talkgroup_lists:Array.from({length:Math.ceil(tg.length/32)},(_,i)=>({name:a.name+' TG '+(i+1),talkgroups:tg.slice(i*32,(i+1)*32).map(r=>r.id)})),
         frequency_plan:p.frequency_plan??null,interpolation:choice.interpolation??null,
         receive_options:a.calls||{allCalls:true,emergencyAny:true,followAll:options.monitor!==false,privateCalls:true,...choice.calls},
-        target:{name:'RadioFoundry',native_trunk_supported:support.nativeTrunk,export_mode:support.nativeTrunk?'tier3':support.supported?'fixed_channel_fallback':'unsupported',reason:support.reason},
+        target:{name:a.mode==='capacity_plus'?'DM32-nxdn-p25 Capacity Plus sperimentale':'RadioFoundry',native_trunk_supported:support.nativeTrunk,export_mode:a.mode==='capacity_plus'?'capacity_plus_native':support.nativeTrunk?'tier3':support.supported?'fixed_channel_fallback':'unsupported',reason:support.reason},
         errors:a.errors||[]};
     });
   }
@@ -294,10 +347,15 @@ globalThis.DMRCodeplug=(()=>{
       selected.add(p.key);
       if(choice.name!==undefined&&typeof choice.name!=='string'){errors.push(p.key+': nome rete non valido.');continue;}
       const localErrors=[],localWarnings=[],omitted=[];
-      const support=targetSupport(p);
+      if(choice.motorolaMode!==undefined&&!['fallback','experimental'].includes(choice.motorolaMode)){errors.push(p.key+': target Motorola non valido.');continue;}
+      const support=targetSupport(p,choice);
       if(!support.supported){
         errors.push(p.key+': '+support.reason);unsupported.push({network:p.key,protocol:support.protocol,reason:support.reason});
         audit.push({network:p.key,protocol:support.protocol,exportable:false,reason:support.reason,selection:choice});continue;
+      }
+      if(support.mode==='capacity_plus'){
+        const result=capacityPlus(doc,p,choice,options);audit.push(result);
+        errors.push(...result.errors.map(e=>p.key+': '+e));warnings.push(...result.warnings.map(w=>p.key+': '+w));continue;
       }
       if(support.mode==='conventional'){
         const result=conventional(doc,p,choice,options);audit.push(result);
@@ -488,6 +546,10 @@ globalThis.DMRCodeplug=(()=>{
           }
           lines.push('');
         }
+      }else if(a.mode==='capacity_plus'){
+        lines.push('Sistema **Capacity Plus nativo sperimentale**, un solo sito. Nel contenitore T3 attiva **Motorola Capacity Plus**, lascia **PTT Capacity Plus disabilitato**, TX disattiva, gruppi ETSI disattivi, niente registrazione/roaming Tier III. NET/MODEL sono segnaposto inattivi, non identità rilevate.','', '| LCN fisico | Ricerca rest | RX MHz | TX MHz | CC |','| --- | --- | --- | --- | --- |');
+        a.entries.forEach(e=>lines.push('| '+[e.chan,e.control?'Sì':'No',e.rxHz,e.txHz,e.cc].join(' | ')+' |'));
+        lines.push('', 'Usa il firmware/editor DM32-nxdn-p25 compatibile con il flag capPlus, non RadioFoundry standard o Capsule+ main. TG 1–255; Linked Capacity Plus e RAS non coperti.','');
       }else{
         if(a.network_kind==='trunk')lines.push('Rete **trunk '+md(a.protocol)+'**, conservata in Trunk_Networks.json con siti, ruoli e numerazione originale. RadioFoundry non dispone di questo tipo trunk nativo: il seguente import è un ripiego a frequenze fisse, non una conversione in Tier III.','');
         lines.push('Crea canali **DMR convenzionali RX-only**, senza sistema Tier III. Nessun inseguimento trunking per questa famiglia.','',

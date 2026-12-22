@@ -18,6 +18,7 @@ def make_profiles(data):
             **({'mcc':net['mcc'], 'mnc':net['mnc'], 'tetra':net['tetra']} if protocol == 'TETRA' else {}),
             'network_kind': 'inventory' if net.get('inventory_only') else 'trunk' if trunk else 'conventional',
             'native_radiofoundry_trunk': tier3,
+            'experimental_targets': ([{'id':'dm32-capplus-experimental','protocol':'CAPACITY_PLUS','single_site':True,'carrier_lcn_max':8,'group_id_max':255,'receive_only':True}] if protocol=='CAPACITY_PLUS' else []),
             'native_channel_numbering': 'LSN' if protocol in ('CAPACITY_PLUS','CONNECT_PLUS') else None,
             'channel_numbering': 'carrier_number' if protocol == 'TETRA' else 'LPCN' if tier3 else 'LCN' if trunk else None, 'verified_topology': tier3,
             'sites': [{**n, 'neighbors': [e for e in net['edges'] if e['source']==n['site']],

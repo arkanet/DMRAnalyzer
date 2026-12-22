@@ -240,13 +240,20 @@ for(const p of CP.networks){const rows=savedInitial.__manualRows?.[p.key];manual
 let codeplugBase=null,baseLoading=false,baseGeneration=0;
 function configureCodeplug(){
   $('codeplug-networks').replaceChildren(...CP.networks.map((p,i)=>{
-    const support=DMRCodeplug.targetSupport(p);
+    let state={};try{state=JSON.parse($('codeplug-state').textContent||'{}');}catch{}
+    const support=DMRCodeplug.targetSupport(p,{motorolaMode:state['cp-motorola-'+i]||'fallback'});
     const box=node('fieldset',undefined,{className:'cp-network'}),legend=node('legend');
     const select=node('input',undefined,{id:'cp-net-'+i,type:'checkbox',className:'cp-net',checked:i===0});select.dataset.index=i;
     const label=node('label',undefined,{className:'check'});label.append(select,node('b',p.key+' · '+p.brand));legend.append(label);box.append(legend);
     const networkLabel=node('label','Nome rete: '),networkName=node('input',undefined,{id:'cp-name-'+i,type:'text',value:DMRCodeplug.detectedName(p),maxLength:64,className:'cp-name'});
     networkName.setAttribute('aria-label','Nome rete '+p.key);networkLabel.append(networkName);box.append(networkLabel,node('p','Identità rilevata: '+DMRCodeplug.detectedName(p)+'. Il nome è modificabile; MODEL/NET restano quelli acquisiti. RadioFoundry conserva fino a 16 byte UTF-8.',{className:'form-note'}));
-    if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+(support.nativeNumbering?' · origine '+support.nativeNumbering:'')+' · '+(support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
+    if(p.protocol==='CAPACITY_PLUS'){
+      const target=node('select',undefined,{id:'cp-motorola-'+i});[['fallback','RadioFoundry standard · canali fissi'],['experimental','Capacity Plus nativo · DM32-nxdn-p25 (sperimentale)']].forEach(([value,text])=>target.append(node('option',text,{value})));
+      target.value=state['cp-motorola-'+i]||'fallback';
+      const tl=node('label','Esportazione Motorola: ');tl.append(target);box.append(tl,node('p','Il target nativo segue il rest channel su un solo sito con LCN fisici 1–8 e CC per ripetitore. Seleziona un solo sito e marca almeno un seme di controllo. Richiede firmware/editor compatibili con capPlus; Capsule+ main verificato non include questa funzione. MODEL/NET del contenitore T3 sono segnaposto inattivi.',{className:'form-note'}));
+      target.onchange=()=>{rememberCodeplug();configureCodeplug();restoreCodeplug();updateCodeplugTarget();$('cp-status').replaceChildren();};
+    }
+    if(support.trunk)box.append(node('p','Rete trunk '+support.protocol+' · numerazione '+support.numbering+(support.nativeNumbering?' · origine '+support.nativeNumbering:'')+' · '+(support.mode==='capacity_plus'?'sistema Capacity Plus sperimentale':support.nativeTrunk?'sistema nativo RadioFoundry':'profilo trunk completo; RadioFoundry: ripiego su canali fissi'),{className:'form-note cp-trunk-support'}));
     if(!support.supported||support.mode==='conventional')box.append(node('p',support.reason,{className:'form-note cp-support-note'}));
     if(p.protocol==='TETRA'){select.addEventListener('change',()=>{$('cp-status').replaceChildren();updateCodeplugTarget();});box.append(node('p','Per il codeplug TETRA usa il pannello M17Forge qui sotto: memorie native BIN e fusione con una base caricata. Il target RadioFoundry DMR resta separato.',{className:'notice'}));return box;}
     const choices=node('div',undefined,{className:'scroll cp-channel-list'}),rows=[];
@@ -377,7 +384,7 @@ function codeplugSelection(){
       return {id:c.dataset.rowId,enabled:c.checked,...(slot?{slots:slot.value==='both'?[1,2]:[Number(slot.value)]}:{}),...(role?{control:role.value==='control'}:{}),txHz:tx.value===''?null:Math.round(Number(tx.value)*1e6),channel:lcn.value===''?null:Number(lcn.value),rxHz:rx.value===''?null:Number((Number(rx.value)*1e6).toFixed(6)),
         ...(cc.value!==''&&(cc.dataset.original===''||Number(cc.value)!==Number(cc.dataset.original))?{colorCode:Number(cc.value)}:{})};
     });
-    return {key:CP.networks[i].key,name:$('cp-name-'+i).value,manualRows:manualChannels[CP.networks[i].key],interpolation:manualPlans[CP.networks[i].key]||null,sites,...($('cp-category-'+i)?{calls:{allCalls:$('cp-call-allCalls-'+i).checked,emergencyAny:$('cp-call-emergencyAny-'+i).checked,privateCalls:$('cp-call-privateCalls-'+i).checked,followAll:$('cp-monitor').checked},planNoLearn:$('cp-plan-no-learn-'+i).checked,systemStrategy:$('cp-strategy-'+i).value,sitePolicy:$('cp-sites-policy-'+i).value,category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
+    return {key:CP.networks[i].key,...($('cp-motorola-'+i)?{motorolaMode:$('cp-motorola-'+i).value}:{}),name:$('cp-name-'+i).value,manualRows:manualChannels[CP.networks[i].key],interpolation:manualPlans[CP.networks[i].key]||null,sites,...($('cp-category-'+i)?{calls:{allCalls:$('cp-call-allCalls-'+i).checked,emergencyAny:$('cp-call-emergencyAny-'+i).checked,privateCalls:$('cp-call-privateCalls-'+i).checked,followAll:$('cp-monitor').checked},planNoLearn:$('cp-plan-no-learn-'+i).checked,systemStrategy:$('cp-strategy-'+i).value,sitePolicy:$('cp-sites-policy-'+i).value,category:$('cp-category-'+i).value,par:$('cp-par-'+i).value==='auto'?null:Number($('cp-par-'+i).value)}:{}),channelEdits,
       siteColorCodes:edited('.cp-master-cc').filter(c=>channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),colorCode:Number(c.value)})),
       channelColorCodes:edited('.cp-lcn-cc').filter(c=>c.dataset.channel!==''&&c.dataset.rxHz!==''&&channelEdits.some(r=>r.id===c.dataset.rowId&&r.enabled)).map(c=>({site:Number(c.dataset.site),channel:Number(c.dataset.channel),rxHz:Number(c.dataset.rxHz),colorCode:Number(c.value)}))};
   });
@@ -385,11 +392,12 @@ function codeplugSelection(){
 function codeplugOptions(){return {allowProvisional:$('cp-provisional').checked,privateContacts:$('cp-contacts').checked,weakIdentifiers:$('cp-weak-identifiers').checked,monitor:$('cp-monitor').checked};}
 function updateCodeplugTarget(){
   const selected=Array.from(document.querySelectorAll('.cp-net:checked')).map(c=>CP.networks[Number(c.dataset.index)]);
-  const unsupported=selected.filter(p=>!DMRCodeplug.targetSupport(p).supported),button=$('cp-yaml');
+  const selectedSupport=p=>DMRCodeplug.targetSupport(p,{motorolaMode:$('cp-motorola-'+CP.networks.indexOf(p))?.value});
+  const unsupported=selected.filter(p=>!selectedSupport(p).supported),button=$('cp-yaml');
   button.disabled=!selected.length||unsupported.length>0;
   button.classList.toggle('cp-unavailable',button.disabled);
-  button.textContent=unsupported.length?'Export RadioFoundry non disponibile':'Codeplug RadioFoundry YAML';
-  const help=!selected.length?'Seleziona almeno una rete.':unsupported.length?unsupported.map(p=>p.key+': '+DMRCodeplug.targetSupport(p).reason).join(' '):selected.map(p=>DMRCodeplug.targetSupport(p).mode==='conventional'?p.key+': '+DMRCodeplug.targetSupport(p).reason:p.key+': export Tier III.').join(' ')+' Verifica RX, CC, slot e limiti prima di scaricare il YAML.';
+  button.textContent=unsupported.length?'Export RadioFoundry non disponibile':selected.some(p=>selectedSupport(p).mode==='capacity_plus')?'Codeplug Capacity Plus YAML · sperimentale':'Codeplug RadioFoundry YAML';
+  const help=!selected.length?'Seleziona almeno una rete.':unsupported.length?unsupported.map(p=>p.key+': '+selectedSupport(p).reason).join(' '):selected.map(p=>selectedSupport(p).mode==='conventional'||selectedSupport(p).mode==='capacity_plus'?p.key+': '+selectedSupport(p).reason:p.key+': export Tier III.').join(' ')+' Verifica RX, CC, slot e limiti prima di scaricare il YAML.';
   button.title=help;$('cp-export-help').textContent=help;
   $('cp-bundle').textContent=unsupported.length?'Pacchetto profili ZIP':'Pacchetto codeplug ZIP';
   updateMergeAvailability();
@@ -401,7 +409,7 @@ function checkCodeplug(){
     catch(e){result.ready=false;result.errors.push(e.message);result.document=null;result.yaml=null;}
   }
   const conventional=result.audit.filter(a=>a.mode==='conventional');
-  $('cp-status').replaceChildren(node('h3',result.ready?(result.runtime_compatible===false?'Codeplug valido per editor · tabella oltre il limite del firmware corrente':'Codeplug RX pronto per l’importazione')+(result.audit.some(a=>a.mode==='conventional')?' · include DMR convenzionale':''):result.unsupported.length?'Selezione non compatibile con RadioFoundry':'Codeplug da completare'),...conventional.map(a=>node('p',a.network+': '+a.carriers.length+' portanti → '+a.channels.length+' canali DMR · '+a.zones+' zone · '+a.talkgroups+' TG · '+a.group_lists+' liste RX.')),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
+  $('cp-status').replaceChildren(node('h3',result.ready?(result.runtime_compatible===false?'Codeplug valido per editor · tabella oltre il limite del firmware corrente':'Codeplug RX pronto per l’importazione')+(result.audit.some(a=>a.mode==='conventional')?' · include DMR convenzionale':''):result.unsupported.length?'Selezione non compatibile con RadioFoundry':'Codeplug da completare'),...conventional.map(a=>node('p',a.network+': '+a.carriers.length+' portanti → '+a.channels.length+' canali DMR · '+a.zones+' zone · '+a.talkgroups+' TG · '+a.group_lists+' liste RX.')),...result.audit.filter(a=>a.mode==='capacity_plus').map(a=>node('p',a.name+': Capacity Plus sperimentale · sito '+a.sites.join(', ')+' · '+a.entries.length+' ripetitori · rest channel dinamico · RX-only.')),...result.errors.map(e=>node('p',e,{className:'error'})),...result.warnings.map(w=>node('p',w,{className:'form-note'})));
   result.audit.filter(a=>a.mode==='tier3').forEach(a=>{
     const profiles=a.profiles||[];
     $('cp-status').append(node('p',a.name+': '+profiles.length+' sistemi · '+a.entries.length+' LCN selezionati · '+profiles.reduce((n,p)=>n+p.entries.length,0)+' voci esplicite · '+profiles.reduce((n,p)=>n+p.covered.length,0)+' LCN da piano.'));
@@ -419,16 +427,17 @@ function checkCodeplug(){
   limitRecords($('cp-status'),statusRecords);
   return result;
 }
-function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),export_target:{name:'RadioFoundry · Tier III e DMR convenzionale',networks:selection.map(s=>({key:s.key,...DMRCodeplug.targetSupport(CP.networks.find(p=>p.key===s.key))}))},networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
+function selectedProfiles(){const selection=codeplugSelection();return {...CP,selection,export_options:codeplugOptions(),export_target:{name:'RadioFoundry · Tier III e DMR convenzionale',networks:selection.map(s=>({key:s.key,...DMRCodeplug.targetSupport(CP.networks.find(p=>p.key===s.key),s)}))},networks:CP.networks.filter(p=>selection.some(s=>s.key===p.key))};}
 $('cp-preview').onclick=checkCodeplug;
 $('cp-trunk-catalog').onclick=()=>{const r=DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions());download('Trunk_Networks.json',[JSON.stringify({schema:'dmranalyzer.trunk-catalog.v1',networks:r.trunk_networks},null,2)],'application/json');};
 $('cp-manual').onclick=()=>{const r=checkCodeplug();if(r.ready)download('Aggiunta_manuale_RadioFoundry.md',[DMRCodeplug.instructions(r)],'text/markdown;charset=utf-8');};
 $('cp-profile').onclick=()=>download('DMRAnalyzer_Profili_selezionati.json',[JSON.stringify(selectedProfiles(),null,2)],'application/json');
-$('cp-yaml').onclick=()=>{const r=checkCodeplug();if(r.ready)download('DMRAnalyzer_RadioFoundry_RX.yaml',[r.yaml],'text/yaml;charset=utf-8');};
+$('cp-yaml').onclick=()=>{const r=checkCodeplug();if(r.ready)download(r.audit.some(a=>a.mode==='capacity_plus')?'DMRAnalyzer_CapacityPlus_experimental_RX.yaml':'DMRAnalyzer_RadioFoundry_RX.yaml',[r.yaml],'text/yaml;charset=utf-8');};
 $('cp-bundle').onclick=()=>{
   const result=checkCodeplug();
   const entries={'Trunk_Networks.json':JSON.stringify({schema:'dmranalyzer.trunk-catalog.v1',networks:result.trunk_networks},null,2),'Network_Profile.json':JSON.stringify(selectedProfiles(),null,2),'Verifica.json':JSON.stringify({target:'RadioFoundry',...result,document:undefined,yaml:undefined},null,2),
     'LEGGIMI.txt':(result.ready?(result.audit.some(a=>a.mode==='conventional')?'Include reti esportate come DMR convenzionale RX: nessun inseguimento trunking Capacity Plus/Connect Plus. Ogni slot genera un canale; più TG generano liste RX.\n':'')+'Importa RadioFoundry_RX.yaml tramite Open File nel Codeplug Editor. E un profilo SOLO ASCOLTO.\nL’importazione sostituisce le tabelle dell’editor: conserva prima una copia del codeplug aperto.\nK/PSN, frequenze TX, Radio ID proprio e RoIP non sono ricavati dai log. I Key ID voce restano diagnostica.\nLe mappe provvisorie richiedono verifica; un’importazione corretta non certifica compatibilita via radio.\n':'Nessun YAML RadioFoundry generato.\n'+result.errors.join('\n')+'\n\nNetwork_Profile.json conserva dati acquisiti, correzioni manuali e selezione delle righe. Verifica.json riporta il motivo del blocco.\n')};
+  if(result.audit.some(a=>a.mode==='capacity_plus'))entries['LEGGIMI.txt']='ATTENZIONE TARGET: contiene Capacity Plus nativo sperimentale; richiede firmware/editor DM32-nxdn-p25 compatibili con capPlus. RadioFoundry standard e Capsule+ main verificati non implementano questa opzione.\n'+entries['LEGGIMI.txt'];
   if(result.ready){entries['RadioFoundry_RX.yaml']=result.yaml;entries['Aggiunta_manuale_RadioFoundry.md']=DMRCodeplug.instructions(result);}
   download('DMRAnalyzer_Codeplug.zip',zip(entries),'application/zip');
 };

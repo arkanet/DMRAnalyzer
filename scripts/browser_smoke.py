@@ -376,6 +376,29 @@ def main():
                     assert 'Canali.csv' in archive.namelist()
                     result = json.loads(archive.read('Evidenze.json'))
                     assert {n['protocol'] for n in result['networks']} == {'CAPACITY_MAX','CAPACITY_PLUS','CONNECT_PLUS'}
+                # Experimental native Capacity Plus keeps protocol and rest mapping.
+                page.locator('#cp-motorola-'+str(cap_index)).select_option('experimental')
+                assert page.locator('.cp-network').nth(cap_index).locator('.cp-slots').count()==0
+                page.locator('#cp-preview').click()
+                assert 'Codeplug RX pronto' in page.locator('#cp-status').inner_text(),page.locator('#cp-status').inner_text()
+                cap_native=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document')
+                cap_system=cap_native['radioFoundry']['systems'][0]
+                assert cap_system['settings']['capPlus'] and not cap_system['settings']['capPlusTx']
+                assert not cap_system['settings']['dialGroups'] and cap_system['settings']['noRoaming']
+                assert {e['chan'] for e in cap_system['entries']}=={7,8}
+                page.locator('#cp-base-file').set_input_files(str(out/'synthetic_base.bin'))
+                page.wait_for_function("document.getElementById('cp-base-status').textContent.includes('Base pronta')")
+                page.locator('#cp-merge-preview').click()
+                assert 'Codeplug unito pronto' in page.locator('#cp-merge-status').inner_text()
+                with page.expect_download() as downloaded:page.locator('#cp-merge-download').click()
+                downloaded.value.save_as(out/'Capacity_Plus_Native.bin')
+                assert (out/'Capacity_Plus_Native.bin').stat().st_size>1000000
+                with page.expect_download() as downloaded:page.locator('#save-html').click()
+                downloaded.value.save_as(out/'Capacity_Plus_Native.html')
+                page.goto((out/'Capacity_Plus_Native.html').resolve().as_uri())
+                assert page.locator('#cp-motorola-'+str(cap_index)).input_value()=='experimental'
+                page.locator('#cp-preview').click()
+                assert 'Codeplug RX pronto' in page.locator('#cp-status').inner_text()
                 page.goto(address)
                 text='TIMESTAMP,EVENT,PROTOCOL,FROM,TO,EVENT_ID\n'+''.join(f'2026:01:01:12:00:00,Group Call,DMR,{2000+i},{40+i%3},event{i}\n' for i in range(120))
                 archive_bytes=io.BytesIO()

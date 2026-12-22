@@ -50,3 +50,13 @@ il modulo GPL `tetra.js` o le tabelle vocali ETSI. Il modulo M17Forge è caricat
 solo da una checkout esterna nei test di interoperabilità, non nel bundle
 distribuito. La scrittura del contenitore KV riutilizza il codec MIT RadioFoundry
 con i suoi avvisi di licenza, già incluso nel runtime.
+
+## Opzioni Capacity Plus sperimentali
+
+L'adattatore conosce le costanti di interfaccia `capPlus` (0x4000), `capPlusTx`
+(0x0800) e `dialGroups` (0x2000) documentate dalle patch CPS di
+`donttellmeimcute/DM32-nxdn-p25` a `055fd17205a04df768b9554015a2176acf8efa40`.
+La build estende queste opzioni nel codec MIT RadioFoundry in una copia
+ temporanea; mantiene copyright e licenza. Non include codice firmware GPL
+Capsule+ o DM32-nxdn-p25. Le patch dell'editor sono usate da una checkout esterna
+soltanto nei test di interoperabilità, non ridistribuite nel programma.

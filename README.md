@@ -19,6 +19,19 @@ Il riconoscimento è automatico. Per limiti, formule LSN/LCN, raggruppamento dei
 siti e mappe frequenze locali: [Supporto MOTOTRBO](docs/MOTOTRBO.md).
 Puoi provarlo dal pulsante **Esempio MOTOTRBO**, senza caricare log personali.
 
+## Capacity Plus trunk sperimentale (0.14.0)
+
+Per le reti Capacity Plus il codeplug ora offre una scelta esplicita: ripiego
+RadioFoundry su canali fissi oppure **Capacity Plus nativo sperimentale** nel
+formato della fork DM32-nxdn-p25. Quest'ultimo segue il rest channel su un sito,
+con LCN fisici 1–8 e CC per ripetitore, contatti/TGL di gruppo 1–255 e TX disattiva.
+Supporta YAML e fusione BIN/YAML mantenendo i dati della base.
+
+Il main di Capsule+ segnalato è stato controllato e non contiene l'opzione dello
+screenshot. Il target nativo richiede un firmware/editor che implementi il flag
+`capPlus`: non è abilitato per RadioFoundry standard o Capsule+ main.
+[Confronto, sorgenti e limiti](docs/MOTOTRBO.md#capacity-plus-nativo-sperimentale-0140).
+
 ## Codeplug TETRA M17Forge (0.13.0)
 
 Dai log TETRA puoi generare **memorie native M17Forge** e aggiungerle a un BIN

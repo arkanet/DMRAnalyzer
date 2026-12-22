@@ -39,7 +39,7 @@ jobs:
         run: |
           python scripts/build_merge_runtime.py .compat/radiofoundry
           git diff --exit-code -- dmranalyzer/web/merge-runtime.js
-          node --test tests/merge.test.cjs tests/planning.test.cjs tests/tetra-codeplug.test.cjs
+          node --test tests/merge.test.cjs tests/planning.test.cjs tests/tetra-codeplug.test.cjs tests/capacity-plus.test.cjs
       - name: M17Forge reference
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -49,6 +49,15 @@ jobs:
           sparse-checkout: site/static/js
       - name: M17Forge interoperability
         run: node scripts/m17forge_check.mjs .compat/m17forge
+      - name: Experimental Capacity Plus editor reference
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: donttellmeimcute/DM32-nxdn-p25
+          ref: 055fd17205a04df768b9554015a2176acf8efa40
+          path: .compat/capplus
+          sparse-checkout: integration/cps
+      - name: Experimental Capacity Plus interoperability
+        run: node scripts/capacity_plus_check.mjs .compat/radiofoundry .compat/capplus
       - name: Browser integration
         run: |
           python -m pip install 'playwright>=1.48,<2'

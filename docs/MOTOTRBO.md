@@ -145,3 +145,70 @@ Riferimenti di formato del decoder SDRTrunk (implementazione DMRAnalyzer indipen
 I frammenti non vengono riassemblati: una bitmap alta o un indirizzo spezzato non
 è inferito dai byte di una continuazione. Frequenza di cattura e numero del rest
 LSN restano distinti finché manca una mappa o correlazione specifica.
+
+## Capacity Plus nativo sperimentale (0.14.0)
+
+Nel pannello codeplug, per una rete Capacity Plus, **Esportazione Motorola** offre:
+
+| Target | Risultato |
+| --- | --- |
+| RadioFoundry standard | Ripiego precedente: canali DMR fissi, slot espliciti, contatti/TGL e zona |
+| DM32-nxdn-p25 sperimentale | Sistema nativo Capacity Plus in contenitore T3 con `capPlus: true`, rest channel dinamico |
+
+Il secondo target è opt-in. Non cambia la classificazione dell'analisi: **Capacity
+Plus rimane Capacity Plus**, non Tier III. MODEL 0/NET 0 sono campi inattivi del
+contenitore, non identità Motorola ricavate dai log. Gruppo di cattura e sito
+originali restano nel profilo e nel catalogo trunk.
+
+### Verifica della sorgente
+
+Il repository segnalato [W5ADH Capsule+](https://github.com/w5adh/CAPSULE-PLUS),
+revisione `2c2f1dae6c1180707664087d83c0e06e8b86b7b3`, costruisce da
+RadioFoundry `e89121e97a314f0ddd0475f848713ba10710d7db` e dalle proprie patch.
+Il suo main esaminato non contiene l'opzione Capacity Plus dello screenshot.
+Anche RadioFoundry main `5d37d02cdca8b6bf19c9e997a5a0e2b8dfe38a94` esaminato
+non la implementa. Non viene quindi dichiarata una compatibilità Capsule+ nativa
+che non è stata verificata.
+
+L'opzione e il formato sono presenti in
+[DM32-nxdn-p25](https://github.com/donttellmeimcute/DM32-nxdn-p25), revisione
+`055fd17205a04df768b9554015a2176acf8efa40`, in
+`integration/cps/capacity-plus.patch`, con test e istruzioni nel README.
+Il target DMRAnalyzer usa questa ABI sperimentale:
+
+- `capPlus` = bit 0x4000 delle opzioni T3;
+- `capPlusTx` = bit 0x0800, sempre **false** nelle aggiunte;
+- `dialGroups` = bit 0x2000, sempre **false**;
+- sistema e canali RX-only, autenticazione e registrazione disabilitate;
+- `noRoaming: true`, niente piano lineare o whitelist/roaming Tier III.
+
+L'implementazione firmware della fork non viene copiata. Il codec MIT
+RadioFoundry già incorporato riconosce le opzioni aggiunte dall'adattatore;
+la build applica soltanto le costanti dell'interfaccia nella copia temporanea
+del codec, lasciando intatta la checkout. Le prove esterne applicano invece le
+patch reali dell'editor e confrontano YAML, BIN e fusione.
+
+### Compilazione del codeplug
+
+1. Seleziona un solo sito per sistema. Più reti single-site possono essere
+   esportate insieme, ciascuna con propri contatti/TGL e mappatura.
+2. Completa una mappatura per ripetitore: **LCN fisico 1–8**, RX e CC 0–15.
+   Non inserire gli LSN. RX e LCN duplicati/contraddittori sono rifiutati.
+3. Marca almeno un ripetitore come controllo/seme della ricerca. Questa spunta
+   non rende fisso il rest channel e non certifica che la frequenza di cattura
+   corrisponda al rest LSN annunciato.
+4. Accetta esplicitamente dati provvisori per frequenze/LCN manuali, candidati
+   o previsti. Le evidenze originali restano inalterate.
+5. I TG nativi sono 1–255. Gli altri TG/All Call restano nel censimento e le
+   esclusioni sono elencate nella verifica. Contatti privati non vengono aggiunti.
+   Con monitor di tutti i gruppi disattivato, i canali logici usano contatti/TGL.
+6. Scarica YAML/ZIP per l'editor compatibile oppure carica la base BIN/YAML nel
+   pannello fusione. Il BIN conserva flag, canali, contatti e dati preesistenti.
+
+I canali logici sono associati al sistema; lo slot di avvio non è un vincolo
+al timeslot di traffico. L'inseguimento delle chiamate è affidato al firmware.
+L'esportazione non abilita TX/PTT, non ricava ID propri o chiavi e non estende il
+supporto a Linked Capacity Plus, RAS, dati, chiamate private o emergenze.
+Il codice è verificato con frame sintetici, import/rilettura dell'editor e browser,
+**non con una prova radio su un impianto reale**. Il solo salvataggio dei flag non
+rende compatibile un firmware che non implementa Capacity Plus.

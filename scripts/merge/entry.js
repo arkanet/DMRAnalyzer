@@ -43,6 +43,10 @@ function definitions(doc){
   if(!Array.isArray(systems))fail('Tabella sistemi YAML non valida.');
   systems.forEach(value=>out.push({key:'systems',value}));return out;
 }
+function systemIdentity(s){
+  if(s.type===1&&s.fields?.capPlus)return 'CAPPLUS:'+JSON.stringify(s.entries.filter(e=>e.cls===0).map(e=>[e.chan,e.rxHz,e.cc??s.fields.colorCode]).sort((a,b)=>a[0]-b[0]));
+  return identityKey(s);
+}
 function checkDocument(doc){
   const defs=definitions(doc),ids=new Map();
   const systems=doc.radioFoundry?.systems||[];
@@ -71,6 +75,10 @@ function checkDocument(doc){
     }
     if(key==='positioning')ref(v.revert,'channels','revert');
     if(key==='systems'){
+      if(v.settings?.capPlus){
+        const f=v.settings, rows=v.entries||[];
+        if(v.type!=='T3'||typeof f.capPlus!=='boolean'||(f.capPlusTx!==undefined&&typeof f.capPlusTx!=='boolean')||f.dialGroups||rows.length>8||!rows.some(e=>e.control)||rows.some(e=>!Number.isInteger(e.chan)||e.chan<1||e.chan>8)||new Set(rows.map(e=>e.chan)).size!==rows.length||new Set(rows.map(e=>String(e.rxHz))).size!==rows.length)fail('Piano Capacity Plus sperimentale non valido.');
+      }
       ref(v.fallback,'channels','system.fallback');
       if(v.type==='T3'&&(v.settings?.sites||[]).length>8)fail('Whitelist Tier III oltre otto siti. Controlli e LCN non sono limitati a quattro/otto dal formato.');
     }
@@ -105,9 +113,9 @@ export function loadBase(filename,input){
 function checkSystems(base,addition,options){
   if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(k=>k!=='allowSystemPartitions')
      ||options.allowSystemPartitions!==undefined&&typeof options.allowSystemPartitions!=='boolean')fail('Opzioni della fusione non valide.');
-  const existing=new Set((base.systems||[]).map(identityKey).filter(Boolean)),added=new Map();
+  const existing=new Set((base.systems||[]).map(systemIdentity).filter(Boolean)),added=new Map();
   for(const s of addition.systems||[]){
-    const key=identityKey(s);
+    const key=systemIdentity(s);
     if(key&&existing.has(key))fail('Sistema già presente nella base: '+s.name+'. Deseleziona la rete dalle aggiunte; il sistema esistente non viene sovrascritto.');
     if(key&&added.has(key)&&!(options.allowSystemPartitions&&s.type===1))fail('Sistema già presente nelle aggiunte: '+s.name+'. I profili equivalenti richiedono l’opzione esplicita di suddivisione.');
     if(key){const names=added.get(key)||[];names.push(s.name);added.set(key,names);}
@@ -189,8 +197,9 @@ export function merge(base,additionYaml,options={}){
   if([...original.model.systems,...incoming.model.systems].reduce((n,s)=>n+s.entries.length,0)>MODE_LIMITS.entries)fail('La fusione supera le 256 voci di sistema complessive del formato RadioFoundry.');
   const partitions=checkSystems(original.model,incoming.model,options);
   const audit={format:base.format,before,added,system_partitions:partitions,after:null,renamed:[],warnings:[...base.warnings],remapped_ids:0};
+  if([...original.model.systems,...incoming.model.systems].some(s=>s.fields?.capPlus))audit.warnings.push('Contiene Capacity Plus nativo sperimentale: occorre firmware/editor compatibile con il flag capPlus (DM32-nxdn-p25). RadioFoundry standard e Capsule+ main verificati non lo implementano.');
   audit.runtime_tables=[...original.model.systems.map(s=>({s,source:'base'})),...incoming.model.systems.map(s=>({s,source:'addition'}))]
-    .filter(({s})=>s.type===1).map(({s,source})=>{const channels=s.entries.filter(e=>e.cls===0);return {name:s.name,source,stored:channels.length,runtime_table_limit:8,loaded_lcns:channels.slice(0,8).map(e=>e.chan),stored_only_lcns:channels.slice(8).map(e=>e.chan),loaded_control_lcns:channels.slice(0,8).filter(e=>e.control).slice(0,4).map(e=>e.chan),stored_only_control_lcns:channels.filter(e=>e.control&&!channels.slice(0,8).filter(e=>e.control).slice(0,4).includes(e)).map(e=>e.chan)};});
+    .filter(({s})=>s.type===1&&!s.fields.capPlus).map(({s,source})=>{const channels=s.entries.filter(e=>e.cls===0);return {name:s.name,source,stored:channels.length,runtime_table_limit:8,loaded_lcns:channels.slice(0,8).map(e=>e.chan),stored_only_lcns:channels.slice(8).map(e=>e.chan),loaded_control_lcns:channels.slice(0,8).filter(e=>e.control).slice(0,4).map(e=>e.chan),stored_only_control_lcns:channels.filter(e=>e.control&&!channels.slice(0,8).filter(e=>e.control).slice(0,4).includes(e)).map(e=>e.chan)};});
   audit.runtime_table_complete=audit.runtime_tables.every(s=>!s.stored_only_lcns.length);
   for(const s of audit.runtime_tables)if(s.stored_only_lcns.length)audit.warnings.push(s.name+': '+s.stored+' LCN conservati nel formato editor; il firmware corrente carica le prime 8 mappature esplicite. LCN solo memorizzati oltre la tabella: '+s.stored_only_lcns.join(', ')+'. Servono piano, apprendimento o firmware esteso per seguirli.');
   audit.runtime_controls_complete=audit.runtime_tables.every(s=>!s.stored_only_control_lcns.length);
