@@ -377,11 +377,15 @@ def main():
                     result = json.loads(archive.read('Evidenze.json'))
                     assert {n['protocol'] for n in result['networks']} == {'CAPACITY_MAX','CAPACITY_PLUS','CONNECT_PLUS'}
                 # Experimental native Capacity Plus keeps protocol and rest mapping.
+                page.goto((out/'Capacity_Plus_Offline.html').resolve().as_uri())
+                for c in page.locator('.cp-net').all():c.uncheck()
+                page.locator('#cp-net-'+str(cap_index)).check()
                 page.locator('#cp-motorola-'+str(cap_index)).select_option('experimental')
                 assert page.locator('.cp-network').nth(cap_index).locator('.cp-slots').count()==0
                 page.locator('#cp-preview').click()
                 assert 'Codeplug RX pronto' in page.locator('#cp-status').inner_text(),page.locator('#cp-status').inner_text()
                 cap_native=page.evaluate('DMRCodeplug.assemble(CP,codeplugSelection(),codeplugOptions()).document')
+                assert len(cap_native['radioFoundry']['systems'])==1
                 cap_system=cap_native['radioFoundry']['systems'][0]
                 assert cap_system['settings']['capPlus'] and not cap_system['settings']['capPlusTx']
                 assert not cap_system['settings']['dialGroups'] and cap_system['settings']['noRoaming']
